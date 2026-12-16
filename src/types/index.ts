@@ -189,4 +189,5 @@ export interface AppSettings {
   saleChannels: string[];
   includeCancelledInStats: boolean;
   defaultAnticipationAlertDays: number;
+  pickupReadyMessageTemplate?: string;
 }

@@ -7,6 +7,7 @@ import {
   Sale,
 } from '../types';
 import { addDaysStr, getTodayAR } from '../utils/formatters';
+import { DEFAULT_PICKUP_MESSAGE_TEMPLATE } from '../utils/whatsapp';
 
 export const INITIAL_SETTINGS: AppSettings = {
   businessName: 'Muggy',
@@ -38,6 +39,7 @@ export const INITIAL_SETTINGS: AppSettings = {
   saleChannels: ['Instagram', 'WhatsApp', 'Recomendación', 'Venta directa', 'Otro'],
   includeCancelledInStats: false,
   defaultAnticipationAlertDays: 30,
+  pickupReadyMessageTemplate: DEFAULT_PICKUP_MESSAGE_TEMPLATE,
 };
 
 export const INITIAL_GOALS: BusinessGoals = {

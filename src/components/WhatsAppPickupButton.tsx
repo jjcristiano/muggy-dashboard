@@ -46,7 +46,11 @@ export const WhatsAppPickupButton: React.FC<WhatsAppPickupButtonProps> = ({
   const matchedClient = findClientForSale(sale, visibleClients);
   const savedPhone = (matchedClient?.phone || '').trim();
   const hasSavedPhone = Boolean(formatWhatsAppPhoneAR(savedPhone));
-  const defaultMessage = buildPickupReadyMessage(sale, settings.address);
+  const defaultMessage = buildPickupReadyMessage(
+    sale,
+    settings.address,
+    settings.pickupReadyMessageTemplate
+  );
 
   const openModal = (e: React.MouseEvent) => {
     e.stopPropagation();

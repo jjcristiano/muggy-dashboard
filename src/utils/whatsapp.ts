@@ -109,33 +109,65 @@ function getFriendlyFirstName(clientName?: string): string {
   return first;
 }
 
+export const DEFAULT_PICKUP_MESSAGE_TEMPLATE = `{saludo} ¿Cómo estás?
+Te aviso que ya está listo tu pedido ({pedido}).
+
+Podés pasar a retirarlo de lunes a viernes de 8 a 21 hs por {direccion}. Porfa confirmame en qué horario pasarías así coordinamos!
+
+Si preferís que sea con envío, avisame por acá y coordinamos la entrega.`;
+
+function resolvePickupAddress(customAddress?: string): string {
+  const defaultSettingAddress = 'José C. Paz (Gaspar Campos 5875)';
+  return !customAddress || customAddress.trim() === defaultSettingAddress
+    ? 'Gaspar Campos 5875, José C. Paz'
+    : customAddress.trim();
+}
+
 /**
- * Genera el mensaje amigable e informal para avisar que el pedido está listo para retirar.
+ * Genera el mensaje amigable e informal para avisar que el pedido está listo para retirar,
+ * usando la plantilla configurable en Configuración (o la plantilla por defecto).
  */
 export function buildPickupReadyMessage(
   sale: Sale,
-  customAddress?: string
+  customAddress?: string,
+  customTemplate?: string
 ): string {
   const firstName = getFriendlyFirstName(sale.clientName);
-  const greeting = firstName
-    ? `¡Hola ${firstName}! ¿Cómo estás?`
-    : '¡Hola! ¿Cómo estás?';
-
+  const greeting = firstName ? `¡Hola ${firstName}!` : '¡Hola!';
   const productDesc = `${sale.quantity}x ${sale.productName}${
     sale.variant ? ` - ${sale.variant}` : ''
   }`;
+  const pickupAddress = resolvePickupAddress(customAddress);
 
-  const defaultSettingAddress = 'José C. Paz (Gaspar Campos 5875)';
-  const pickupAddress =
-    !customAddress || customAddress.trim() === defaultSettingAddress
-      ? 'Gaspar Campos 5875, José C. Paz'
-      : customAddress.trim();
+  const template =
+    customTemplate && customTemplate.trim()
+      ? customTemplate
+      : DEFAULT_PICKUP_MESSAGE_TEMPLATE;
 
-  return [
-    `${greeting}\nTe aviso que ya está listo tu pedido (${productDesc}).`,
-    `Podés pasar a retirarlo de lunes a viernes de 8 a 21 hs por ${pickupAddress}. Porfa confirmame en qué horario pasarías así coordinamos!`,
-    `Si preferís que sea con envío, avisame por acá y coordinamos la entrega.`,
-  ].join('\n\n');
+  return template
+    .replace(/\{saludo\}/gi, greeting)
+    .replace(/\{cliente\}/gi, firstName)
+    .replace(/\{pedido\}/gi, productDesc)
+    .replace(/\{direccion\}/gi, pickupAddress)
+    .replace(/ {2,}/g, ' ')
+    .replace(/ ([!,?.])/g, '$1')
+    .trim();
+}
+
+/**
+ * Genera una vista previa del mensaje configurable usando un pedido de ejemplo.
+ */
+export function previewPickupMessageTemplate(
+  template: string,
+  customAddress?: string
+): string {
+  const sampleSale = {
+    clientName: 'Valentina',
+    quantity: 2,
+    productName: 'Taza cerámica',
+    variant: 'Stitch',
+  } as Sale;
+  return buildPickupReadyMessage(sampleSale, customAddress, template);
 }
 
 /**

@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Cloud,
   CloudOff,
@@ -10,6 +11,7 @@ import {
   LogOut,
   Plus,
   RefreshCw,
+  RotateCcw,
   Settings,
   Sparkles,
   Trash2,
@@ -18,6 +20,11 @@ import {
 } from 'lucide-react';
 import { useMuggy } from '../context/MuggyContext';
 import { getSupabaseConfig, SUPABASE_SQL_SCHEMA } from '../lib/supabase';
+import {
+  DEFAULT_PICKUP_MESSAGE_TEMPLATE,
+  previewPickupMessageTemplate,
+} from '../utils/whatsapp';
+import { WhatsAppIcon } from './WhatsAppPickupButton';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -45,6 +52,7 @@ export const SettingsView: React.FC = () => {
   } = useMuggy();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pickupTemplateRef = useRef<HTMLTextAreaElement | null>(null);
 
   const initialSupa = getSupabaseConfig();
   const [supaUrl, setSupaUrl] = useState(initialSupa.url);
@@ -57,9 +65,65 @@ export const SettingsView: React.FC = () => {
   const [newChannel, setNewChannel] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
+  const savedPickupTemplate =
+    settings.pickupReadyMessageTemplate && settings.pickupReadyMessageTemplate.trim()
+      ? settings.pickupReadyMessageTemplate
+      : DEFAULT_PICKUP_MESSAGE_TEMPLATE;
+  const [pickupTemplateDraft, setPickupTemplateDraft] =
+    useState<string>(savedPickupTemplate);
+  const [pickupTemplateSavedBadge, setPickupTemplateSavedBadge] =
+    useState(false);
+
+  useEffect(() => {
+    setPickupTemplateDraft(savedPickupTemplate);
+  }, [savedPickupTemplate]);
+
   const notify = (msg: string) => {
     setFeedbackMsg(msg);
     setTimeout(() => setFeedbackMsg(null), 4000);
+  };
+
+  const handleSavePickupTemplate = (showToast = true) => {
+    const normalized = pickupTemplateDraft.trim()
+      ? pickupTemplateDraft
+      : DEFAULT_PICKUP_MESSAGE_TEMPLATE;
+    setPickupTemplateDraft(normalized);
+    updateSettings({ pickupReadyMessageTemplate: normalized });
+    setPickupTemplateSavedBadge(true);
+    setTimeout(() => setPickupTemplateSavedBadge(false), 3000);
+    if (showToast) {
+      notify('Mensaje de WhatsApp guardado y sincronizado.');
+    }
+  };
+
+  const handleResetPickupTemplate = () => {
+    setPickupTemplateDraft(DEFAULT_PICKUP_MESSAGE_TEMPLATE);
+    updateSettings({
+      pickupReadyMessageTemplate: DEFAULT_PICKUP_MESSAGE_TEMPLATE,
+    });
+    setPickupTemplateSavedBadge(true);
+    setTimeout(() => setPickupTemplateSavedBadge(false), 3000);
+    notify('Mensaje de WhatsApp restaurado al texto original.');
+  };
+
+  const handleInsertTemplateToken = (token: string) => {
+    const el = pickupTemplateRef.current;
+    if (!el) {
+      setPickupTemplateDraft((prev) => `${prev}${prev ? ' ' : ''}${token}`);
+      return;
+    }
+    const start = el.selectionStart ?? pickupTemplateDraft.length;
+    const end = el.selectionEnd ?? pickupTemplateDraft.length;
+    const next =
+      pickupTemplateDraft.slice(0, start) +
+      token +
+      pickupTemplateDraft.slice(end);
+    setPickupTemplateDraft(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const cursor = start + token.length;
+      el.setSelectionRange(cursor, cursor);
+    });
   };
 
   const handleAddListItem = (
@@ -519,6 +583,110 @@ export const SettingsView: React.FC = () => {
               onChange={(e) => updateSettings({ address: e.target.value })}
               className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
             />
+          </div>
+        </div>
+      </div>
+
+      {/* Mensaje Personalizable de WhatsApp para Pedidos Listos para Retirar */}
+      <div className="bg-white rounded-3xl p-6 border-2 border-emerald-200/80 shadow-card space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-[#E7FBF0] text-[#25D366] flex items-center justify-center shrink-0">
+              <WhatsAppIcon className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Mensaje de WhatsApp — Pedido Listo para Retirar
+              </h2>
+              <p className="text-xs text-slate-500">
+                Personalizá el mensaje amigable que se abre al tocar el botón de WhatsApp en los pedidos listos.
+              </p>
+            </div>
+          </div>
+
+          {pickupTemplateSavedBadge && (
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold self-start sm:self-auto">
+              <Check className="w-3.5 h-3.5" />
+              ¡Guardado!
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-slate-500 mr-1">
+                Insertar dato automático:
+              </span>
+              {[
+                { token: '{saludo}', label: '{saludo} (¡Hola Nombre!)' },
+                { token: '{pedido}', label: '{pedido} (producto)' },
+                { token: '{direccion}', label: '{direccion}' },
+                { token: '{cliente}', label: '{cliente}' },
+              ].map((item) => (
+                <button
+                  key={item.token}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleInsertTemplateToken(item.token)}
+                  className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold transition-colors"
+                >
+                  + {item.label}
+                </button>
+              ))}
+            </div>
+
+            <textarea
+              ref={pickupTemplateRef}
+              rows={7}
+              value={pickupTemplateDraft}
+              onChange={(e) => setPickupTemplateDraft(e.target.value)}
+              onBlur={() => {
+                if (pickupTemplateDraft !== savedPickupTemplate) {
+                  handleSavePickupTemplate(false);
+                }
+              }}
+              placeholder="Escribí acá tu mensaje para avisar que el pedido está listo..."
+              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 focus:border-emerald-500 outline-none text-xs sm:text-sm bg-slate-50 focus:bg-white leading-relaxed"
+            />
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleSavePickupTemplate(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold shadow-sm transition-colors"
+              >
+                <Check className="w-4 h-4" />
+                Guardar mensaje
+              </button>
+
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleResetPickupTemplate}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 text-xs font-semibold transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Restaurar mensaje original
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-[#EFEAE2] border border-emerald-200/70 p-4 flex flex-col justify-between">
+            <div className="space-y-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-900/80 block">
+                Vista previa en WhatsApp (ejemplo con Valentina)
+              </span>
+              <div className="bg-[#D9FDD3] text-slate-800 rounded-2xl rounded-tr-sm p-3.5 shadow-sm text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border border-emerald-300/50">
+                {previewPickupMessageTemplate(
+                  pickupTemplateDraft,
+                  settings.address
+                )}
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-600 mt-3">
+              Las etiquetas entre llaves se completan solas con cada venta; si querés, también podés borrarlas y escribir texto fijo.
+            </p>
           </div>
         </div>
       </div>

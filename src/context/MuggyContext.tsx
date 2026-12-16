@@ -1226,6 +1226,7 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const updateGoals = (goals: Partial<BusinessGoals>) => {
     const nextGoals = { ...stateRef.current.goals, ...goals };
+    stateRef.current = { ...stateRef.current, goals: nextGoals };
     setState((prev) => ({ ...prev, goals: nextGoals }));
     syncWorkspaceConfig(
       nextGoals,
@@ -1236,6 +1237,7 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const updateSettings = (settings: Partial<AppSettings>) => {
     const nextSettings = { ...stateRef.current.settings, ...settings };
+    stateRef.current = { ...stateRef.current, settings: nextSettings };
     setState((prev) => ({ ...prev, settings: nextSettings }));
     syncWorkspaceConfig(
       stateRef.current.goals,
@@ -1245,6 +1247,7 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const setShowDemoData = (show: boolean) => {
+    stateRef.current = { ...stateRef.current, showDemoData: show };
     setState((prev) => ({ ...prev, showDemoData: show }));
     syncWorkspaceConfig(
       stateRef.current.goals,
