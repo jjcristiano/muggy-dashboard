@@ -35,6 +35,7 @@ import {
 } from '../utils/formatters';
 import { InteractiveSalesChart } from './InteractiveSalesChart';
 import { OrderStatusBadge, PaymentStatusBadge } from './StatusBadge';
+import { WhatsAppPickupButton } from './WhatsAppPickupButton';
 
 interface DashboardViewProps {
   onNewSale: () => void;
@@ -800,7 +801,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <span className="text-xs font-bold text-slate-500">
                           {formatShortDate(sale.date)} • {sale.quantity} u.
                         </span>
-                        <OrderStatusBadge status={sale.orderStatus} />
+                        <div className="inline-flex items-center gap-1.5">
+                          <OrderStatusBadge status={sale.orderStatus} />
+                          {sale.orderStatus === 'Listo para retirar' && (
+                            <WhatsAppPickupButton
+                              sale={sale}
+                              variant="iconOnly"
+                            />
+                          )}
+                        </div>
                       </div>
                       <div className="font-bold text-slate-900 text-sm">
                         {sale.productName}
@@ -880,7 +889,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             {formatARS(netP)}
                           </td>
                           <td className="py-3 pl-3 text-right whitespace-nowrap">
-                            <OrderStatusBadge status={sale.orderStatus} />
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <OrderStatusBadge status={sale.orderStatus} />
+                              {sale.orderStatus === 'Listo para retirar' && (
+                                <WhatsAppPickupButton
+                                  sale={sale}
+                                  variant="iconOnly"
+                                />
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );

@@ -16,6 +16,7 @@ import { Sale } from '../types';
 import { computeStatsForSales } from '../utils/analytics';
 import { formatARS, formatShortDate } from '../utils/formatters';
 import { OrderStatusBadge, PaymentStatusBadge } from './StatusBadge';
+import { WhatsAppPickupButton } from './WhatsAppPickupButton';
 
 interface SalesViewProps {
   onNewSale: () => void;
@@ -430,6 +431,9 @@ export const SalesView: React.FC<SalesViewProps> = ({
                     </select>
 
                     <div className="flex items-center gap-1.5">
+                      {sale.orderStatus === 'Listo para retirar' && (
+                        <WhatsAppPickupButton sale={sale} variant="mobile" />
+                      )}
                       {sale.pendingBalance > 0 && (
                         <button
                           type="button"
@@ -605,6 +609,11 @@ export const SalesView: React.FC<SalesViewProps> = ({
                             </option>
                           ))}
                         </select>
+                        {sale.orderStatus === 'Listo para retirar' && (
+                          <div className="mt-1.5">
+                            <WhatsAppPickupButton sale={sale} variant="table" />
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3 pl-2 pr-4 text-right">
