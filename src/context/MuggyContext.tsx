@@ -38,6 +38,29 @@ const LEGACY_STORAGE_KEY = 'muggy_dashboard_v1_store';
 
 export type SyncStatus = 'local' | 'syncing' | 'synced' | 'error';
 
+function getCloudErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === 'object') {
+    const maybeErr = err as {
+      message?: unknown;
+      details?: unknown;
+      hint?: unknown;
+      code?: unknown;
+    };
+    const parts = [
+      typeof maybeErr.message === 'string' ? maybeErr.message : '',
+      typeof maybeErr.details === 'string' ? maybeErr.details : '',
+      typeof maybeErr.hint === 'string' ? maybeErr.hint : '',
+    ].filter(Boolean);
+    if (parts.length > 0) {
+      return maybeErr.code
+        ? `[${String(maybeErr.code)}] ${parts.join(' — ')}`
+        : parts.join(' — ');
+    }
+  }
+  return fallback;
+}
+
 interface PersistedState {
   products: Product[];
   packagingComponents: PackagingComponent[];
@@ -347,10 +370,10 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
           message: 'Todos los datos se subieron y sincronizaron con Supabase.',
         };
       } catch (err: unknown) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'Error al subir datos a Supabase.';
+        const msg = getCloudErrorMessage(
+          err,
+          'Error al subir datos a Supabase.'
+        );
         setSyncStatus('error');
         setSyncError(msg);
         return { ok: false, message: msg };
@@ -443,10 +466,10 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
         setSyncStatus('synced');
         setLastSyncedAt(new Date().toLocaleTimeString('es-AR'));
       } catch (err: unknown) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'No se pudo leer la base de datos en Supabase. Verificá haber ejecutado el Script SQL.';
+        const msg = getCloudErrorMessage(
+          err,
+          'No se pudo leer la base de datos en Supabase. Verificá haber ejecutado el Script SQL.'
+        );
         setSyncStatus('error');
         setSyncError(msg);
       }
@@ -546,8 +569,7 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
       setSyncError(null);
       setLastSyncedAt(new Date().toLocaleTimeString('es-AR'));
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Error sincronizando cambio';
+      const msg = getCloudErrorMessage(err, 'Error sincronizando cambio');
       setSyncStatus('error');
       setSyncError(msg);
     }
@@ -653,6 +675,10 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
       id: `sale-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       createdAt: new Date().toISOString(),
     };
+    stateRef.current = {
+      ...stateRef.current,
+      sales: [newSale, ...stateRef.current.sales],
+    };
     setState((prev) => ({ ...prev, sales: [newSale, ...prev.sales] }));
     if (supabase && user) {
       runCloudOp(() =>
@@ -662,22 +688,30 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const updateSale = (id: string, saleData: Omit<Sale, 'id' | 'createdAt'>) => {
-    let updatedSale: Sale | null = null;
+    const existing = stateRef.current.sales.find((s) => s.id === id);
+    if (!existing) return;
+    const updatedSale: Sale = { ...saleData, id, createdAt: existing.createdAt };
+    stateRef.current = {
+      ...stateRef.current,
+      sales: stateRef.current.sales.map((s) => (s.id === id ? updatedSale : s)),
+    };
     setState((prev) => ({
       ...prev,
-      sales: prev.sales.map((s) => {
-        if (s.id !== id) return s;
-        updatedSale = { ...saleData, id, createdAt: s.createdAt };
-        return updatedSale;
-      }),
+      sales: prev.sales.map((s) =>
+        s.id === id ? { ...saleData, id, createdAt: s.createdAt } : s
+      ),
     }));
-    if (supabase && user && updatedSale) {
+    if (supabase && user) {
       const row = mapSaleRow(updatedSale, user.id);
       runCloudOp(() => supabase.from('muggy_sales').upsert(row));
     }
   };
 
   const deleteSale = (id: string) => {
+    stateRef.current = {
+      ...stateRef.current,
+      sales: stateRef.current.sales.filter((s) => s.id !== id),
+    };
     setState((prev) => ({
       ...prev,
       sales: prev.sales.filter((s) => s.id !== id),
@@ -694,16 +728,18 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const updateOrderStatus = (id: string, orderStatus: string) => {
-    let updatedSale: Sale | null = null;
+    const existing = stateRef.current.sales.find((s) => s.id === id);
+    if (!existing) return;
+    const updatedSale: Sale = { ...existing, orderStatus };
+    stateRef.current = {
+      ...stateRef.current,
+      sales: stateRef.current.sales.map((s) => (s.id === id ? updatedSale : s)),
+    };
     setState((prev) => ({
       ...prev,
-      sales: prev.sales.map((s) => {
-        if (s.id !== id) return s;
-        updatedSale = { ...s, orderStatus };
-        return updatedSale;
-      }),
+      sales: prev.sales.map((s) => (s.id === id ? { ...s, orderStatus } : s)),
     }));
-    if (supabase && user && updatedSale) {
+    if (supabase && user) {
       const row = mapSaleRow(updatedSale, user.id);
       runCloudOp(() => supabase.from('muggy_sales').upsert(row));
     }
@@ -714,27 +750,32 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
     paymentStatus: Sale['paymentStatus'],
     depositAmount?: number
   ) => {
-    let updatedSale: Sale | null = null;
+    const existing = stateRef.current.sales.find((s) => s.id === id);
+    if (!existing) return;
+    const buildUpdated = (s: Sale): Sale => {
+      const dep =
+        paymentStatus === 'Pagado'
+          ? s.totalRevenue
+          : paymentStatus === 'Pendiente'
+          ? 0
+          : depositAmount ?? s.depositAmount;
+      return {
+        ...s,
+        paymentStatus,
+        depositAmount: dep,
+        pendingBalance: Math.max(0, s.totalRevenue - dep),
+      };
+    };
+    const updatedSale = buildUpdated(existing);
+    stateRef.current = {
+      ...stateRef.current,
+      sales: stateRef.current.sales.map((s) => (s.id === id ? updatedSale : s)),
+    };
     setState((prev) => ({
       ...prev,
-      sales: prev.sales.map((s) => {
-        if (s.id !== id) return s;
-        const dep =
-          paymentStatus === 'Pagado'
-            ? s.totalRevenue
-            : paymentStatus === 'Pendiente'
-            ? 0
-            : depositAmount ?? s.depositAmount;
-        updatedSale = {
-          ...s,
-          paymentStatus,
-          depositAmount: dep,
-          pendingBalance: Math.max(0, s.totalRevenue - dep),
-        };
-        return updatedSale;
-      }),
+      sales: prev.sales.map((s) => (s.id === id ? buildUpdated(s) : s)),
     }));
-    if (supabase && user && updatedSale) {
+    if (supabase && user) {
       const row = mapSaleRow(updatedSale, user.id);
       runCloudOp(() => supabase.from('muggy_sales').upsert(row));
     }
@@ -757,6 +798,10 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
         },
       ],
     };
+    stateRef.current = {
+      ...stateRef.current,
+      products: [...stateRef.current.products, newProd],
+    };
     setState((prev) => ({ ...prev, products: [...prev.products, newProd] }));
     if (supabase && user) {
       runCloudOp(() =>
@@ -771,42 +816,53 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
     priceNote?: string
   ) => {
     const today = getTodayAR();
-    let updatedProd: Product | null = null;
+    const existing = stateRef.current.products.find((p) => p.id === id);
+    if (!existing) return;
+    const buildUpdated = (p: Product): Product => {
+      const priceChanged =
+        (prod.unitPrice !== undefined && prod.unitPrice !== p.unitPrice) ||
+        (prod.bulkPrice !== undefined && prod.bulkPrice !== p.bulkPrice) ||
+        (prod.unitCost !== undefined && prod.unitCost !== p.unitCost);
+
+      const nextHistory = priceChanged
+        ? [
+            {
+              id: `ph-${Date.now()}`,
+              date: today,
+              unitPrice: prod.unitPrice ?? p.unitPrice,
+              bulkPrice:
+                prod.bulkPrice !== undefined ? prod.bulkPrice : p.bulkPrice,
+              unitCost: prod.unitCost ?? p.unitCost,
+              note: priceNote || 'Actualización de precio/costo de compra',
+            },
+            ...(p.priceHistory || []),
+          ]
+        : p.priceHistory || [];
+
+      return { ...p, ...prod, priceHistory: nextHistory };
+    };
+    const updatedProd = buildUpdated(existing);
+    stateRef.current = {
+      ...stateRef.current,
+      products: stateRef.current.products.map((p) =>
+        p.id === id ? updatedProd : p
+      ),
+    };
     setState((prev) => ({
       ...prev,
-      products: prev.products.map((p) => {
-        if (p.id !== id) return p;
-        const priceChanged =
-          (prod.unitPrice !== undefined && prod.unitPrice !== p.unitPrice) ||
-          (prod.bulkPrice !== undefined && prod.bulkPrice !== p.bulkPrice) ||
-          (prod.unitCost !== undefined && prod.unitCost !== p.unitCost);
-
-        const nextHistory = priceChanged
-          ? [
-              {
-                id: `ph-${Date.now()}`,
-                date: today,
-                unitPrice: prod.unitPrice ?? p.unitPrice,
-                bulkPrice:
-                  prod.bulkPrice !== undefined ? prod.bulkPrice : p.bulkPrice,
-                unitCost: prod.unitCost ?? p.unitCost,
-                note: priceNote || 'Actualización de precio/costo de compra',
-              },
-              ...(p.priceHistory || []),
-            ]
-          : p.priceHistory || [];
-
-        updatedProd = { ...p, ...prod, priceHistory: nextHistory };
-        return updatedProd;
-      }),
+      products: prev.products.map((p) => (p.id === id ? buildUpdated(p) : p)),
     }));
-    if (supabase && user && updatedProd) {
+    if (supabase && user) {
       const row = mapProductRow(updatedProd, user.id);
       runCloudOp(() => supabase.from('muggy_products').upsert(row));
     }
   };
 
   const deleteProduct = (id: string) => {
+    stateRef.current = {
+      ...stateRef.current,
+      products: stateRef.current.products.filter((p) => p.id !== id),
+    };
     setState((prev) => ({
       ...prev,
       products: prev.products.filter((p) => p.id !== id),
@@ -823,16 +879,22 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const toggleProductActive = (id: string) => {
-    let updatedProd: Product | null = null;
+    const existing = stateRef.current.products.find((p) => p.id === id);
+    if (!existing) return;
+    const updatedProd: Product = { ...existing, active: !existing.active };
+    stateRef.current = {
+      ...stateRef.current,
+      products: stateRef.current.products.map((p) =>
+        p.id === id ? updatedProd : p
+      ),
+    };
     setState((prev) => ({
       ...prev,
-      products: prev.products.map((p) => {
-        if (p.id !== id) return p;
-        updatedProd = { ...p, active: !p.active };
-        return updatedProd;
-      }),
+      products: prev.products.map((p) =>
+        p.id === id ? { ...p, active: !p.active } : p
+      ),
     }));
-    if (supabase && user && updatedProd) {
+    if (supabase && user) {
       const row = mapProductRow(updatedProd, user.id);
       runCloudOp(() => supabase.from('muggy_products').upsert(row));
     }
@@ -855,6 +917,10 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
         },
       ],
     };
+    stateRef.current = {
+      ...stateRef.current,
+      packagingComponents: [...stateRef.current.packagingComponents, newComp],
+    };
     setState((prev) => ({
       ...prev,
       packagingComponents: [...prev.packagingComponents, newComp],
@@ -874,37 +940,54 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
     costNote?: string
   ) => {
     const today = getTodayAR();
-    let updatedComp: PackagingComponent | null = null;
+    const existing = stateRef.current.packagingComponents.find(
+      (c) => c.id === id
+    );
+    if (!existing) return;
+    const buildUpdated = (c: PackagingComponent): PackagingComponent => {
+      const costChanged =
+        comp.unitCost !== undefined && comp.unitCost !== c.unitCost;
+      const nextHistory = costChanged
+        ? [
+            {
+              id: `pkh-${Date.now()}`,
+              date: today,
+              unitCost: comp.unitCost ?? c.unitCost,
+              note:
+                costNote || 'Actualización de costo de insumo de packaging',
+            },
+            ...(c.costHistory || []),
+          ]
+        : c.costHistory || [];
+
+      return { ...c, ...comp, costHistory: nextHistory };
+    };
+    const updatedComp = buildUpdated(existing);
+    stateRef.current = {
+      ...stateRef.current,
+      packagingComponents: stateRef.current.packagingComponents.map((c) =>
+        c.id === id ? updatedComp : c
+      ),
+    };
     setState((prev) => ({
       ...prev,
-      packagingComponents: prev.packagingComponents.map((c) => {
-        if (c.id !== id) return c;
-        const costChanged =
-          comp.unitCost !== undefined && comp.unitCost !== c.unitCost;
-        const nextHistory = costChanged
-          ? [
-              {
-                id: `pkh-${Date.now()}`,
-                date: today,
-                unitCost: comp.unitCost ?? c.unitCost,
-                note:
-                  costNote || 'Actualización de costo de insumo de packaging',
-              },
-              ...(c.costHistory || []),
-            ]
-          : c.costHistory || [];
-
-        updatedComp = { ...c, ...comp, costHistory: nextHistory };
-        return updatedComp;
-      }),
+      packagingComponents: prev.packagingComponents.map((c) =>
+        c.id === id ? buildUpdated(c) : c
+      ),
     }));
-    if (supabase && user && updatedComp) {
+    if (supabase && user) {
       const row = mapPackagingRow(updatedComp, user.id);
       runCloudOp(() => supabase.from('muggy_packaging').upsert(row));
     }
   };
 
   const deletePackagingComponent = (id: string) => {
+    stateRef.current = {
+      ...stateRef.current,
+      packagingComponents: stateRef.current.packagingComponents.filter(
+        (c) => c.id !== id
+      ),
+    };
     setState((prev) => ({
       ...prev,
       packagingComponents: prev.packagingComponents.filter((c) => c.id !== id),
@@ -921,38 +1004,64 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const togglePackagingComponentActive = (id: string) => {
-    let updatedComp: PackagingComponent | null = null;
+    const existing = stateRef.current.packagingComponents.find(
+      (c) => c.id === id
+    );
+    if (!existing) return;
+    const updatedComp: PackagingComponent = {
+      ...existing,
+      active: !existing.active,
+    };
+    stateRef.current = {
+      ...stateRef.current,
+      packagingComponents: stateRef.current.packagingComponents.map((c) =>
+        c.id === id ? updatedComp : c
+      ),
+    };
     setState((prev) => ({
       ...prev,
-      packagingComponents: prev.packagingComponents.map((c) => {
-        if (c.id !== id) return c;
-        updatedComp = { ...c, active: !c.active };
-        return updatedComp;
-      }),
+      packagingComponents: prev.packagingComponents.map((c) =>
+        c.id === id ? { ...c, active: !c.active } : c
+      ),
     }));
-    if (supabase && user && updatedComp) {
+    if (supabase && user) {
       const row = mapPackagingRow(updatedComp, user.id);
       runCloudOp(() => supabase.from('muggy_packaging').upsert(row));
     }
   };
 
   const togglePackagingComponentDefault = (id: string) => {
-    let updatedComp: PackagingComponent | null = null;
+    const existing = stateRef.current.packagingComponents.find(
+      (c) => c.id === id
+    );
+    if (!existing) return;
+    const updatedComp: PackagingComponent = {
+      ...existing,
+      defaultIncluded: !existing.defaultIncluded,
+    };
+    stateRef.current = {
+      ...stateRef.current,
+      packagingComponents: stateRef.current.packagingComponents.map((c) =>
+        c.id === id ? updatedComp : c
+      ),
+    };
     setState((prev) => ({
       ...prev,
-      packagingComponents: prev.packagingComponents.map((c) => {
-        if (c.id !== id) return c;
-        updatedComp = { ...c, defaultIncluded: !c.defaultIncluded };
-        return updatedComp;
-      }),
+      packagingComponents: prev.packagingComponents.map((c) =>
+        c.id === id ? { ...c, defaultIncluded: !c.defaultIncluded } : c
+      ),
     }));
-    if (supabase && user && updatedComp) {
+    if (supabase && user) {
       const row = mapPackagingRow(updatedComp, user.id);
       runCloudOp(() => supabase.from('muggy_packaging').upsert(row));
     }
   };
 
   const resetPackagingToDefaults = () => {
+    stateRef.current = {
+      ...stateRef.current,
+      packagingComponents: INITIAL_PACKAGING_COMPONENTS,
+    };
     setState((prev) => ({
       ...prev,
       packagingComponents: INITIAL_PACKAGING_COMPONENTS,
@@ -975,6 +1084,10 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
       id: `cli-${Date.now()}`,
       createdAt: getTodayAR(),
     };
+    stateRef.current = {
+      ...stateRef.current,
+      clients: [newClient, ...stateRef.current.clients],
+    };
     setState((prev) => ({
       ...prev,
       clients: [newClient, ...prev.clients],
@@ -990,22 +1103,32 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const updateClient = (id: string, clientData: Partial<Client>) => {
-    let updatedCli: Client | null = null;
+    const existing = stateRef.current.clients.find((c) => c.id === id);
+    if (!existing) return;
+    const updatedCli: Client = { ...existing, ...clientData };
+    stateRef.current = {
+      ...stateRef.current,
+      clients: stateRef.current.clients.map((c) =>
+        c.id === id ? updatedCli : c
+      ),
+    };
     setState((prev) => ({
       ...prev,
-      clients: prev.clients.map((c) => {
-        if (c.id !== id) return c;
-        updatedCli = { ...c, ...clientData };
-        return updatedCli;
-      }),
+      clients: prev.clients.map((c) =>
+        c.id === id ? { ...c, ...clientData } : c
+      ),
     }));
-    if (supabase && user && updatedCli) {
+    if (supabase && user) {
       const row = mapClientRow(updatedCli, user.id);
       runCloudOp(() => supabase.from('muggy_clients').upsert(row));
     }
   };
 
   const deleteClient = (id: string) => {
+    stateRef.current = {
+      ...stateRef.current,
+      clients: stateRef.current.clients.filter((c) => c.id !== id),
+    };
     setState((prev) => ({
       ...prev,
       clients: prev.clients.filter((c) => c.id !== id),
@@ -1028,6 +1151,10 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
       id: `ef-custom-${Date.now()}`,
       isCustom: true,
     };
+    stateRef.current = {
+      ...stateRef.current,
+      ephemerides: [...stateRef.current.ephemerides, newRule],
+    };
     setState((prev) => ({
       ...prev,
       ephemerides: [...prev.ephemerides, newRule],
@@ -1042,16 +1169,22 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const updateEphemeris = (id: string, rule: Partial<EphemerisRule>) => {
-    let updatedEf: EphemerisRule | null = null;
+    const existing = stateRef.current.ephemerides.find((ef) => ef.id === id);
+    if (!existing) return;
+    const updatedEf: EphemerisRule = { ...existing, ...rule };
+    stateRef.current = {
+      ...stateRef.current,
+      ephemerides: stateRef.current.ephemerides.map((ef) =>
+        ef.id === id ? updatedEf : ef
+      ),
+    };
     setState((prev) => ({
       ...prev,
-      ephemerides: prev.ephemerides.map((ef) => {
-        if (ef.id !== id) return ef;
-        updatedEf = { ...ef, ...rule };
-        return updatedEf;
-      }),
+      ephemerides: prev.ephemerides.map((ef) =>
+        ef.id === id ? { ...ef, ...rule } : ef
+      ),
     }));
-    if (supabase && user && updatedEf) {
+    if (supabase && user) {
       const row = mapEphemerisRow(updatedEf, user.id);
       runCloudOp(() => supabase.from('muggy_ephemerides').upsert(row));
     }

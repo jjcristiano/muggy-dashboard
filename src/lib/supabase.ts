@@ -18,8 +18,15 @@ export interface SupabaseConfig {
   source: 'env' | 'local' | 'none';
 }
 
+export function normalizeSupabaseUrl(rawUrl: string): string {
+  return rawUrl
+    .trim()
+    .replace(/\/(rest|auth|realtime|storage)\/v1(\/.*)?$/i, '')
+    .replace(/\/+$/, '');
+}
+
 export function getSupabaseConfig(): SupabaseConfig {
-  const envUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
+  const envUrl = normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_URL || '');
   const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
   if (envUrl && envKey) {
@@ -32,7 +39,7 @@ export function getSupabaseConfig(): SupabaseConfig {
       const parsed = JSON.parse(raw);
       if (parsed.url && parsed.anonKey) {
         return {
-          url: String(parsed.url).trim(),
+          url: normalizeSupabaseUrl(String(parsed.url)),
           anonKey: String(parsed.anonKey).trim(),
           source: 'local',
         };
@@ -75,7 +82,10 @@ export function getSupabaseClient(): SupabaseClient | null {
 export function saveLocalSupabaseConfig(url: string, anonKey: string) {
   localStorage.setItem(
     SUPABASE_CONFIG_KEY,
-    JSON.stringify({ url: url.trim(), anonKey: anonKey.trim() })
+    JSON.stringify({
+      url: normalizeSupabaseUrl(url),
+      anonKey: anonKey.trim(),
+    })
   );
   cachedClient = null;
   cachedKeySignature = '';
@@ -186,6 +196,14 @@ create policy "Muggy owner access ephemerides" on public.muggy_ephemerides
 drop policy if exists "Muggy owner access config" on public.muggy_workspace_config;
 create policy "Muggy owner access config" on public.muggy_workspace_config
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on public.muggy_products to authenticated, service_role;
+grant select, insert, update, delete on public.muggy_packaging to authenticated, service_role;
+grant select, insert, update, delete on public.muggy_sales to authenticated, service_role;
+grant select, insert, update, delete on public.muggy_clients to authenticated, service_role;
+grant select, insert, update, delete on public.muggy_ephemerides to authenticated, service_role;
+grant select, insert, update, delete on public.muggy_workspace_config to authenticated, service_role;
 
 do $$
 declare

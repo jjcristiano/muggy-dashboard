@@ -461,204 +461,200 @@ export const SalesView: React.FC<SalesViewProps> = ({
             })}
           </div>
 
-          {/* VISTA COMPUTADORA (Tabla completa con columnas de Producto y Packaging separados) */}
+          {/* VISTA COMPUTADORA (Tabla adaptada a pantalla completa sin barra horizontal) */}
           <div className="hidden lg:block bg-white rounded-3xl border border-slate-200/80 shadow-card overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    <th className="py-3.5 pl-5 pr-3">Fecha</th>
-                    <th className="py-3.5 px-3">Cliente / Modalidad</th>
-                    <th className="py-3.5 px-3">Producto y Presentación</th>
-                    <th className="py-3.5 px-3 text-center">Cant.</th>
-                    <th className="py-3.5 px-3 text-right">Venta Total</th>
-                    <th className="py-3.5 px-3 text-right">Costo Prod.</th>
-                    <th className="py-3.5 px-3 text-right">Packaging</th>
-                    <th className="py-3.5 px-3 text-right">Ganancia Neta</th>
-                    <th className="py-3.5 px-3">Cobro</th>
-                    <th className="py-3.5 px-3">Estado</th>
-                    <th className="py-3.5 pl-3 pr-5 text-right">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-sm">
-                  {filteredSales.map((sale) => {
-                    const addonsCost = (sale.addons || []).reduce(
-                      (acc, a) => acc + a.quantity * a.unitCost,
-                      0
-                    );
-                    const prodCost =
-                      sale.totalProductCost !== undefined
-                        ? sale.totalProductCost
-                        : sale.quantity * sale.unitCost + addonsCost;
-                    const pkgCost =
-                      sale.totalPackagingCost !== undefined
-                        ? sale.totalPackagingCost
-                        : sale.quantity * (sale.unitPackagingCost || 0);
-                    const netProfit =
-                      sale.netProfit !== undefined
-                        ? sale.netProfit
-                        : sale.grossProfit;
-                    const isNoPkg = sale.packagingMode === 'sin_presentacion';
+            <table className="w-full table-fixed text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[10px] xl:text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 pl-4 pr-2 w-[15%]">Fecha / Cliente</th>
+                  <th className="py-3 px-2 w-[21%]">Producto</th>
+                  <th className="py-3 px-2 w-[14%] text-right">Total / Costos</th>
+                  <th className="py-3 px-2 w-[11%] text-right">Ganancia</th>
+                  <th className="py-3 px-2 w-[16%]">Cobro</th>
+                  <th className="py-3 px-2 w-[15%]">Estado</th>
+                  <th className="py-3 pl-2 pr-4 w-[8%] text-right">Acc.</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {filteredSales.map((sale) => {
+                  const addonsCost = (sale.addons || []).reduce(
+                    (acc, a) => acc + a.quantity * a.unitCost,
+                    0
+                  );
+                  const prodCost =
+                    sale.totalProductCost !== undefined
+                      ? sale.totalProductCost
+                      : sale.quantity * sale.unitCost + addonsCost;
+                  const pkgCost =
+                    sale.totalPackagingCost !== undefined
+                      ? sale.totalPackagingCost
+                      : sale.quantity * (sale.unitPackagingCost || 0);
+                  const netProfit =
+                    sale.netProfit !== undefined
+                      ? sale.netProfit
+                      : sale.grossProfit;
+                  const isNoPkg = sale.packagingMode === 'sin_presentacion';
 
-                    return (
-                      <tr
-                        key={sale.id}
-                        className="hover:bg-pink-50/25 transition-colors"
-                      >
-                        <td className="py-3.5 pl-5 pr-3 whitespace-nowrap text-xs font-bold text-slate-700">
-                          <div>{formatShortDate(sale.date)}</div>
+                  return (
+                    <tr
+                      key={sale.id}
+                      className="hover:bg-pink-50/25 transition-colors align-top"
+                    >
+                      <td className="py-3 pl-4 pr-2 break-words">
+                        <div className="flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-500">
+                          <span>{formatShortDate(sale.date)}</span>
                           {sale.isDemo && (
-                            <span className="inline-block mt-0.5 px-1.5 py-0.5 text-[10px] rounded bg-amber-100 text-amber-800 font-bold">
+                            <span className="px-1.5 py-0.5 text-[9px] rounded bg-amber-100 text-amber-800 font-bold">
                               DEMO
                             </span>
                           )}
-                        </td>
+                        </div>
+                        <div className="font-bold text-slate-800 text-xs xl:text-sm leading-snug mt-0.5">
+                          {sale.clientName || 'Consumidor Final'}
+                        </div>
+                        <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                          {sale.saleChannel} ·{' '}
+                          {sale.saleModality || 'Minorista con presentación'}
+                        </div>
+                      </td>
 
-                        <td className="py-3.5 px-3">
-                          <div className="font-bold text-slate-800 text-sm">
-                            {sale.clientName || 'Consumidor Final'}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {sale.saleModality || 'Minorista con presentación'}
-                          </div>
-                        </td>
-
-                        <td className="py-3.5 px-3 max-w-xs">
-                          <div className="font-bold text-slate-900 text-sm">
+                      <td className="py-3 px-2 break-words">
+                        <div className="flex items-start gap-1.5">
+                          <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-lg bg-slate-100 font-bold text-[11px] text-slate-800 shrink-0">
+                            {sale.quantity}x
+                          </span>
+                          <span className="font-bold text-slate-900 text-xs xl:text-sm leading-snug">
                             {sale.productName}
-                          </div>
-                          {sale.variant && (
-                            <div className="text-xs text-slate-600">
-                              Diseño: <strong>{sale.variant}</strong>
-                            </div>
-                          )}
-                          <div className="mt-1">
-                            {isNoPkg ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">
-                                <PackageX className="w-3 h-3" /> Sin presentación
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/70 text-[10px] font-bold">
-                                <PackageCheck className="w-3 h-3" /> Con
-                                presentación (
-                                {formatARS(sale.unitPackagingCost || 0)} c/u)
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        <td className="py-3.5 px-3 text-center whitespace-nowrap">
-                          <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-xl bg-slate-100 font-bold text-xs text-slate-800">
-                            {sale.quantity} u.
                           </span>
-                        </td>
-
-                        <td className="py-3.5 px-3 text-right whitespace-nowrap font-bold text-slate-900">
-                          {formatARS(sale.totalRevenue)}
-                        </td>
-
-                        <td className="py-3.5 px-3 text-right whitespace-nowrap text-xs font-semibold text-slate-600">
-                          {formatARS(prodCost)}
-                        </td>
-
-                        <td className="py-3.5 px-3 text-right whitespace-nowrap text-xs font-bold text-[#0088CC]">
-                          {formatARS(pkgCost)}
-                        </td>
-
-                        <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                          <span className="font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-xl text-xs border border-emerald-200/60">
-                            {formatARS(netProfit)}
-                          </span>
-                        </td>
-
-                        <td className="py-3.5 px-3 whitespace-nowrap">
-                          <div className="flex items-center gap-1.5">
-                            <PaymentStatusBadge status={sale.paymentStatus} />
-                            <span className="text-[11px] text-slate-500">
-                              {sale.paymentMethod}
+                        </div>
+                        {sale.variant && (
+                          <div className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                            Diseño: <strong>{sale.variant}</strong>
+                          </div>
+                        )}
+                        <div className="mt-1">
+                          {isNoPkg ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">
+                              <PackageX className="w-3 h-3 shrink-0" /> Sin
+                              presentación
                             </span>
-                          </div>
-                          {sale.pendingBalance > 0 && (
-                            <div className="flex items-center gap-1.5 mt-1">
-                              <span className="text-[11px] font-bold text-rose-600">
-                                Resta: {formatARS(sale.pendingBalance)}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updatePaymentStatus(sale.id, 'Pagado')
-                                }
-                                className="text-[10px] inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold"
-                              >
-                                <CheckCircle className="w-3 h-3" /> Saldar
-                              </button>
-                            </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/70 text-[10px] font-bold">
+                              <PackageCheck className="w-3 h-3 shrink-0" /> Con
+                              pkg ({formatARS(sale.unitPackagingCost || 0)} c/u)
+                            </span>
                           )}
-                        </td>
+                        </div>
+                      </td>
 
-                        <td className="py-3.5 px-3 whitespace-nowrap">
-                          <select
-                            value={sale.orderStatus}
-                            onChange={(e) =>
-                              updateOrderStatus(sale.id, e.target.value)
-                            }
-                            className="text-xs font-semibold rounded-xl border border-slate-200 px-2.5 py-1.5 bg-white"
-                          >
-                            {settings.orderStatuses.map((st) => (
-                              <option key={st} value={st}>
-                                {st}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
+                      <td className="py-3 px-2 text-right">
+                        <div className="font-bold text-slate-900 text-xs xl:text-sm">
+                          {formatARS(sale.totalRevenue)}
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5 leading-tight">
+                          Prod: {formatARS(prodCost)}
+                        </div>
+                        <div className="text-[10px] font-semibold text-[#0088CC] leading-tight">
+                          Pkg: {formatARS(pkgCost)}
+                        </div>
+                      </td>
 
-                        <td className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
+                      <td className="py-3 px-2 text-right">
+                        <span className="inline-block font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-xl text-[11px] xl:text-xs border border-emerald-200/60">
+                          {formatARS(netProfit)}
+                        </span>
+                      </td>
+
+                      <td className="py-3 px-2">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <PaymentStatusBadge status={sale.paymentStatus} />
+                          <span className="text-[10px] text-slate-500 truncate">
+                            {sale.paymentMethod}
+                          </span>
+                        </div>
+                        {sale.pendingBalance > 0 && (
+                          <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                            <span className="text-[10px] font-bold text-rose-600">
+                              Resta {formatARS(sale.pendingBalance)}
+                            </span>
                             <button
                               type="button"
-                              onClick={() => onEditSale(sale)}
-                              className="p-2 rounded-xl text-slate-600 hover:text-[#FF0080] hover:bg-pink-50"
+                              onClick={() =>
+                                updatePaymentStatus(sale.id, 'Pagado')
+                              }
+                              className="text-[10px] inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold transition-colors"
                             >
-                              <Edit3 className="w-4 h-4" />
+                              <CheckCircle className="w-3 h-3" /> Saldar
                             </button>
+                          </div>
+                        )}
+                      </td>
 
-                            {confirmDeleteId === sale.id ? (
-                              <div className="inline-flex items-center gap-1 bg-rose-50 px-2 py-1 rounded-xl border border-rose-200">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    deleteSale(sale.id);
-                                    setConfirmDeleteId(null);
-                                  }}
-                                  className="text-[11px] font-bold text-rose-700"
-                                >
-                                  Sí
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="text-[11px] text-slate-500 ml-1"
-                                >
-                                  No
-                                </button>
-                              </div>
-                            ) : (
+                      <td className="py-3 px-2">
+                        <select
+                          value={sale.orderStatus}
+                          onChange={(e) =>
+                            updateOrderStatus(sale.id, e.target.value)
+                          }
+                          aria-label={`Estado de pedido de ${sale.clientName || sale.productName}`}
+                          className="w-full text-[11px] font-semibold rounded-xl border border-slate-200 hover:border-[#FF0080] focus:border-[#FF0080] outline-none px-2 py-1.5 bg-white text-slate-800 cursor-pointer"
+                        >
+                          {settings.orderStatuses.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+
+                      <td className="py-3 pl-2 pr-4 text-right">
+                        <div className="inline-flex items-center justify-end gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => onEditSale(sale)}
+                            title="Editar venta"
+                            className="p-1.5 rounded-xl text-slate-600 hover:text-[#FF0080] hover:bg-pink-50"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+
+                          {confirmDeleteId === sale.id ? (
+                            <div className="inline-flex items-center gap-1 bg-rose-50 px-1.5 py-1 rounded-xl border border-rose-200">
                               <button
                                 type="button"
-                                onClick={() => setConfirmDeleteId(sale.id)}
-                                className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                onClick={() => {
+                                  deleteSale(sale.id);
+                                  setConfirmDeleteId(null);
+                                }}
+                                className="text-[10px] font-bold text-rose-700"
                               >
-                                <Trash2 className="w-4 h-4" />
+                                Sí
                               </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="text-[10px] text-slate-500"
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(sale.id)}
+                              title="Eliminar venta"
+                              className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </>
       )}

@@ -4,16 +4,14 @@ import {
   Box,
   Candy,
   Check,
-  ChevronDown,
-  ChevronUp,
   Coins,
   PackageCheck,
   PackageX,
+  Phone,
   Plus,
   SlidersHorizontal,
   Sparkles,
   Trash2,
-  UserPlus,
   X,
 } from 'lucide-react';
 import { useMuggy } from '../context/MuggyContext';
@@ -54,6 +52,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     addSale,
     updateSale,
     addClient,
+    updateClient,
   } = useMuggy();
 
   const activeProducts = products.filter((p) => p.active && !p.isAddon);
@@ -74,11 +73,10 @@ export const SaleModal: React.FC<SaleModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<string>(
     settings.paymentMethods[0] || 'Transferencia'
   );
-  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Pagado');
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Seña');
   const [depositAmount, setDepositAmount] = useState<number>(0);
 
-  // Detalles adicionales opcionales (acordeón desplegable para rapidez en el celular)
-  const [showExtraDetails, setShowExtraDetails] = useState<boolean>(false);
+  // Detalles adicionales opcionales (siempre visibles para carga rápida)
   const [date, setDate] = useState(getTodayAR());
   const [clientId, setClientId] = useState<string>('');
   const [clientName, setClientName] = useState<string>('');
@@ -93,7 +91,6 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     settings.saleChannels[0] || 'Instagram'
   );
   const [notes, setNotes] = useState<string>('');
-  const [saveAsNewClient, setSaveAsNewClient] = useState(false);
   const [newClientPhone, setNewClientPhone] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -111,8 +108,15 @@ export const SaleModal: React.FC<SaleModalProps> = ({
 
     if (editingSale) {
       setDate(editingSale.date);
-      setClientId(editingSale.clientId || '');
+      const matchedClient = visibleClients.find(
+        (c) =>
+          (editingSale.clientId && c.id === editingSale.clientId) ||
+          (editingSale.clientName &&
+            c.name.toLowerCase() === editingSale.clientName.toLowerCase())
+      );
+      setClientId(editingSale.clientId || matchedClient?.id || '');
       setClientName(editingSale.clientName || '');
+      setNewClientPhone(matchedClient?.phone || '');
       setProductId(editingSale.productId);
       setVariant(editingSale.variant || '');
       setQuantity(editingSale.quantity);
@@ -151,22 +155,12 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       setOrderStatus(editingSale.orderStatus);
       setSaleChannel(editingSale.saleChannel);
       setNotes(editingSale.notes || '');
-      setSaveAsNewClient(false);
-      // Si tiene cliente, variante, descuento o notas, mostrar detalles abiertos
-      setShowExtraDetails(
-        Boolean(
-          editingSale.clientName ||
-            editingSale.variant ||
-            editingSale.discount > 0 ||
-            (editingSale.addons && editingSale.addons.length > 0) ||
-            editingSale.notes
-        )
-      );
     } else {
       const firstProd = activeProducts[0];
       setDate(getTodayAR());
       setClientId('');
       setClientName('');
+      setNewClientPhone('');
       setProductId(firstProd?.id || '');
       setVariant(firstProd?.variants[0] || '');
       setQuantity(1);
@@ -184,14 +178,11 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       setOtherCosts(0);
       setAddons([]);
       setPaymentMethod('Transferencia');
-      setPaymentStatus('Pagado');
+      setPaymentStatus('Seña');
       setDepositAmount(0);
       setOrderStatus('En producción');
       setSaleChannel('Instagram');
       setNotes('');
-      setSaveAsNewClient(false);
-      setNewClientPhone('');
-      setShowExtraDetails(false);
     }
   }, [isOpen, editingSale]);
 
@@ -318,7 +309,6 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       unitCost: golosinaProd ? golosinaProd.unitCost : 1500,
     };
     setAddons((prev) => [...prev, newAddon]);
-    setShowExtraDetails(true);
   };
 
   const handleRemoveAddon = (addonId: string) => {
@@ -416,23 +406,47 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     }
 
     let finalClientId = clientId || undefined;
-    const trimmedClientName = clientName.trim();
+    let finalClientName = clientName.trim();
+    const trimmedPhone = newClientPhone.trim();
 
-    if (saveAsNewClient && trimmedClientName && !finalClientId) {
-      const created = addClient({
-        name: trimmedClientName,
-        phone: newClientPhone.trim(),
-        instagram: '',
-        notes: 'Creado desde registro rápido de venta',
-      });
-      finalClientId = created.id;
+    if (finalClientId) {
+      const existingClient = visibleClients.find((c) => c.id === finalClientId);
+      if (existingClient && trimmedPhone && trimmedPhone !== existingClient.phone) {
+        updateClient(finalClientId, { phone: trimmedPhone });
+      }
+    } else if (finalClientName || trimmedPhone) {
+      const existingMatch = visibleClients.find(
+        (c) =>
+          (finalClientName &&
+            c.name.toLowerCase() === finalClientName.toLowerCase()) ||
+          (trimmedPhone && c.phone && c.phone.trim() === trimmedPhone)
+      );
+      if (existingMatch) {
+        finalClientId = existingMatch.id;
+        if (!finalClientName) {
+          finalClientName = existingMatch.name;
+        }
+        if (trimmedPhone && trimmedPhone !== existingMatch.phone) {
+          updateClient(existingMatch.id, { phone: trimmedPhone });
+        }
+      } else {
+        const createdName = finalClientName || `WhatsApp ${trimmedPhone}`;
+        const created = addClient({
+          name: createdName,
+          phone: trimmedPhone,
+          instagram: '',
+          notes: 'Agendado desde carga de venta',
+        });
+        finalClientId = created.id;
+        finalClientName = created.name;
+      }
     }
 
     // Guardar copia histórica completa de precios y costos vigentes en este momento
     const payload: Omit<Sale, 'id' | 'createdAt'> = {
       date,
       clientId: finalClientId,
-      clientName: trimmedClientName,
+      clientName: finalClientName,
       productId: selectedProduct.id,
       productName: selectedProduct.name,
       category: selectedProduct.category,
@@ -847,8 +861,11 @@ export const SaleModal: React.FC<SaleModalProps> = ({
                     type="number"
                     min={0}
                     max={totalRevenue}
-                    value={depositAmount}
-                    onChange={(e) => setDepositAmount(Number(e.target.value))}
+                    placeholder="0"
+                    value={depositAmount || ''}
+                    onChange={(e) =>
+                      setDepositAmount(Math.max(0, Number(e.target.value) || 0))
+                    }
                     className="w-full px-3 py-1.5 rounded-xl border border-amber-300 bg-amber-50 font-bold text-xs text-amber-900"
                   />
                 </div>
@@ -856,7 +873,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
             </div>
           </div>
 
-          {/* Botones rápidos para Golosinas y Acordeón de Detalles Adicionales Opcionales */}
+          {/* Botón rápido para Golosinas */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <button
               type="button"
@@ -866,227 +883,207 @@ export const SaleModal: React.FC<SaleModalProps> = ({
               <Candy className="w-4 h-4" />
               + Sumar Adicional Golosinas ($3.500)
             </button>
-
-            <button
-              type="button"
-              onClick={() => setShowExtraDetails(!showExtraDetails)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors"
-            >
-              {showExtraDetails ? (
-                <>
-                  <ChevronUp className="w-4 h-4" /> Ocultar detalles opcionales
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="w-4 h-4" /> Cliente, diseño, fecha, descuentos...
-                </>
-              )}
-            </button>
+            <span className="text-[11px] font-semibold text-slate-400">
+              Cliente, WhatsApp, diseño y descuentos son opcionales
+            </span>
           </div>
 
-          {/* Sección Desplegable de Detalles Adicionales */}
-          {showExtraDetails && (
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3.5 animate-fadeIn">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                    Fecha de Venta
-                  </label>
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                    Nombre del Cliente
-                  </label>
-                  <input
-                    type="text"
-                    list="muggy-clients-list"
-                    placeholder="Opcional..."
-                    value={clientName}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setClientName(val);
-                      const match = visibleClients.find(
-                        (c) => c.name.toLowerCase() === val.toLowerCase()
-                      );
-                      setClientId(match ? match.id : '');
-                    }}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
-                  />
-                  <datalist id="muggy-clients-list">
-                    {visibleClients.map((c) => (
-                      <option key={c.id} value={c.name} />
-                    ))}
-                  </datalist>
-                  {clientName.trim().length > 1 && !clientId && (
-                    <div className="flex items-center gap-2 mt-1">
-                      <label className="inline-flex items-center gap-1 text-[11px] text-pink-700 font-semibold cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={saveAsNewClient}
-                          onChange={(e) => setSaveAsNewClient(e.target.checked)}
-                          className="rounded text-[#FF0080]"
-                        />
-                        <UserPlus className="w-3 h-3" /> Agendar
-                      </label>
-                      {saveAsNewClient && (
-                        <input
-                          type="text"
-                          placeholder="WhatsApp"
-                          value={newClientPhone}
-                          onChange={(e) => setNewClientPhone(e.target.value)}
-                          className="px-2 py-0.5 text-[11px] rounded border border-pink-200 w-24 bg-white"
-                        />
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                    Variante / Modelo / Frase
-                  </label>
-                  <input
-                    type="text"
-                    list="product-variants-list"
-                    placeholder="Ej: Stitch, Polaroid..."
-                    value={variant}
-                    onChange={(e) => setVariant(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
-                  />
-                  {selectedProduct && selectedProduct.variants.length > 0 && (
-                    <datalist id="product-variants-list">
-                      {selectedProduct.variants.map((v) => (
-                        <option key={v} value={v} />
-                      ))}
-                    </datalist>
-                  )}
-                </div>
-              </div>
-
-              {/* Adicionales cargados */}
-              {addons.length > 0 && (
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-bold text-slate-600 block">
-                    Adicionales incluidos:
-                  </span>
-                  {addons.map((ad) => (
-                    <div
-                      key={ad.id}
-                      className="flex items-center justify-between gap-2 bg-white p-2 rounded-xl border border-pink-100 text-xs"
-                    >
-                      <span className="font-bold text-slate-800">{ad.name}</span>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="number"
-                          min={1}
-                          value={ad.quantity}
-                          onChange={(e) =>
-                            setAddons((prev) =>
-                              prev.map((x) =>
-                                x.id === ad.id
-                                  ? { ...x, quantity: Number(e.target.value) }
-                                  : x
-                              )
-                            )
-                          }
-                          className="w-14 px-2 py-1 rounded border text-center font-bold"
-                        />
-                        <span className="font-semibold text-[#FF0080]">
-                          {formatARS(ad.unitPrice * ad.quantity)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveAddon(ad.id)}
-                          className="p-1 text-rose-500"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Descuento (ARS)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={discount}
-                    onChange={(e) => setDiscount(Number(e.target.value))}
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-rose-600 bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Otros Gastos (ARS)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={otherCosts}
-                    onChange={(e) => setOtherCosts(Number(e.target.value))}
-                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Estado Pedido
-                  </label>
-                  <select
-                    value={orderStatus}
-                    onChange={(e) => setOrderStatus(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
-                  >
-                    {settings.orderStatuses.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Canal de Venta
-                  </label>
-                  <select
-                    value={saleChannel}
-                    onChange={(e) => setSaleChannel(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
-                  >
-                    {settings.saleChannels.map((ch) => (
-                      <option key={ch} value={ch}>
-                        {ch}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+          {/* Detalles Adicionales Opcionales (siempre visibles) */}
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                  Fecha de Venta
+                </label>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold bg-white"
+                />
               </div>
 
               <div>
+                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                  Nombre del Cliente
+                </label>
                 <input
                   type="text"
-                  placeholder="Observaciones del pedido (ej. retira viernes, frase especial)..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
+                  list="muggy-clients-list"
+                  placeholder="Opcional..."
+                  value={clientName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setClientName(val);
+                    const match = visibleClients.find(
+                      (c) => c.name.toLowerCase() === val.trim().toLowerCase()
+                    );
+                    setClientId(match ? match.id : '');
+                    if (match) {
+                      setNewClientPhone(match.phone || '');
+                    }
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
                 />
+                <datalist id="muggy-clients-list">
+                  {visibleClients.map((c) => (
+                    <option key={c.id} value={c.name} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div>
+                <label className="flex items-center gap-1 text-[11px] font-bold uppercase text-emerald-700 mb-1">
+                  <Phone className="w-3 h-3" />
+                  WhatsApp (se agenda)
+                </label>
+                <input
+                  type="tel"
+                  placeholder="Ej: 11 2345-6789"
+                  value={newClientPhone}
+                  onChange={(e) => setNewClientPhone(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-emerald-200 focus:border-emerald-500 outline-none text-xs bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                  Variante / Modelo / Frase
+                </label>
+                <input
+                  type="text"
+                  list="product-variants-list"
+                  placeholder="Ej: Stitch, Polaroid..."
+                  value={variant}
+                  onChange={(e) => setVariant(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                />
+                {selectedProduct && selectedProduct.variants.length > 0 && (
+                  <datalist id="product-variants-list">
+                    {selectedProduct.variants.map((v) => (
+                      <option key={v} value={v} />
+                    ))}
+                  </datalist>
+                )}
               </div>
             </div>
-          )}
+
+            {/* Adicionales cargados */}
+            {addons.length > 0 && (
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-bold text-slate-600 block">
+                  Adicionales incluidos:
+                </span>
+                {addons.map((ad) => (
+                  <div
+                    key={ad.id}
+                    className="flex items-center justify-between gap-2 bg-white p-2 rounded-xl border border-pink-100 text-xs"
+                  >
+                    <span className="font-bold text-slate-800">{ad.name}</span>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        value={ad.quantity}
+                        onChange={(e) =>
+                          setAddons((prev) =>
+                            prev.map((x) =>
+                              x.id === ad.id
+                                ? { ...x, quantity: Number(e.target.value) }
+                                : x
+                            )
+                          )
+                        }
+                        className="w-14 px-2 py-1 rounded border text-center font-bold"
+                      />
+                      <span className="font-semibold text-[#FF0080]">
+                        {formatARS(ad.unitPrice * ad.quantity)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveAddon(ad.id)}
+                        className="p-1 text-rose-500"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Descuento (ARS)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={discount}
+                  onChange={(e) => setDiscount(Number(e.target.value))}
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-rose-600 bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Otros Gastos (ARS)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={otherCosts}
+                  onChange={(e) => setOtherCosts(Number(e.target.value))}
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Estado Pedido
+                </label>
+                <select
+                  value={orderStatus}
+                  onChange={(e) => setOrderStatus(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                >
+                  {settings.orderStatuses.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Canal de Venta
+                </label>
+                <select
+                  value={saleChannel}
+                  onChange={(e) => setSaleChannel(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                >
+                  {settings.saleChannels.map((ch) => (
+                    <option key={ch} value={ch}>
+                      {ch}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <input
+                type="text"
+                placeholder="Observaciones del pedido (ej. retira viernes, frase especial)..."
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+              />
+            </div>
+          </div>
 
           {/* Resumen Automático de Costos y Ganancia Real */}
           <div className="rounded-2xl bg-slate-900 text-white p-4 space-y-2.5">

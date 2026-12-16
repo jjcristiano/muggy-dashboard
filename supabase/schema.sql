@@ -109,6 +109,15 @@ drop policy if exists "Muggy owner access config" on public.muggy_workspace_conf
 create policy "Muggy owner access config" on public.muggy_workspace_config
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+-- Otorgar permisos de API a usuarios autenticados (necesario en Supabase desde Oct 2026)
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on public.muggy_products to authenticated, service_role;
+grant select, insert, update, delete on public.muggy_packaging to authenticated, service_role;
+grant select, insert, update, delete on public.muggy_sales to authenticated, service_role;
+grant select, insert, update, delete on public.muggy_clients to authenticated, service_role;
+grant select, insert, update, delete on public.muggy_ephemerides to authenticated, service_role;
+grant select, insert, update, delete on public.muggy_workspace_config to authenticated, service_role;
+
 -- Habilitar Sincronización en Tiempo Real (Realtime) entre PC y Celular
 do $$
 declare
