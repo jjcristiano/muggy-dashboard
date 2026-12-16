@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useMuggy } from '../context/MuggyContext';
 import { Sale } from '../types';
-import { computeStatsForSales } from '../utils/analytics';
+import { computeStatsForSales, getSaleItems } from '../utils/analytics';
 import { formatARS, formatShortDate } from '../utils/formatters';
 import { OrderStatusBadge, PaymentStatusBadge } from './StatusBadge';
 import { WhatsAppPickupButton } from './WhatsAppPickupButton';
@@ -49,9 +49,13 @@ export const SalesView: React.FC<SalesViewProps> = ({
   const filteredSales = useMemo(() => {
     return visibleSales
       .filter((s) => {
+        const items = getSaleItems(s);
         if (dateFrom && s.date < dateFrom) return false;
         if (dateTo && s.date > dateTo) return false;
-        if (productFilter !== 'ALL' && s.productId !== productFilter)
+        if (
+          productFilter !== 'ALL' &&
+          !items.some((it) => it.productId === productFilter)
+        )
           return false;
         if (orderStatusFilter !== 'ALL' && s.orderStatus !== orderStatusFilter)
           return false;
@@ -76,8 +80,12 @@ export const SalesView: React.FC<SalesViewProps> = ({
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase();
           const matchClient = (s.clientName || '').toLowerCase().includes(q);
-          const matchProd = s.productName.toLowerCase().includes(q);
-          const matchVar = (s.variant || '').toLowerCase().includes(q);
+          const matchProd =
+            s.productName.toLowerCase().includes(q) ||
+            items.some((it) => it.productName.toLowerCase().includes(q));
+          const matchVar =
+            (s.variant || '').toLowerCase().includes(q) ||
+            items.some((it) => (it.variant || '').toLowerCase().includes(q));
           const matchNotes = (s.notes || '').toLowerCase().includes(q);
           if (!matchClient && !matchProd && !matchVar && !matchNotes)
             return false;
@@ -331,14 +339,19 @@ export const SalesView: React.FC<SalesViewProps> = ({
           {/* VISTA CELULAR (Tarjetas adaptadas sin desplazamiento horizontal) */}
           <div className="lg:hidden space-y-3">
             {filteredSales.map((sale) => {
+              const items = getSaleItems(sale);
               const addonsCost = (sale.addons || []).reduce(
                 (acc, a) => acc + a.quantity * a.unitCost,
+                0
+              );
+              const itemsCost = items.reduce(
+                (acc, it) => acc + it.quantity * it.unitCost,
                 0
               );
               const prodCost =
                 sale.totalProductCost !== undefined
                   ? sale.totalProductCost
-                  : sale.quantity * sale.unitCost + addonsCost;
+                  : itemsCost + addonsCost;
               const pkgCost =
                 sale.totalPackagingCost !== undefined
                   ? sale.totalPackagingCost
@@ -364,15 +377,34 @@ export const SalesView: React.FC<SalesViewProps> = ({
                           </span>
                         )}
                       </div>
-                      <h3 className="font-display font-bold text-base text-slate-900 mt-0.5">
-                        {sale.quantity}x {sale.productName}
-                      </h3>
-                      {sale.variant && (
-                        <div className="text-xs text-slate-600">
-                          Diseño: <strong>{sale.variant}</strong>
+                      {items.length > 1 ? (
+                        <div className="mt-1 space-y-1">
+                          {items.map((it) => (
+                            <div key={it.id}>
+                              <h3 className="font-display font-bold text-sm text-slate-900 leading-snug">
+                                {it.quantity}x {it.productName}
+                              </h3>
+                              {it.variant && (
+                                <div className="text-[11px] text-slate-600">
+                                  Diseño: <strong>{it.variant}</strong>
+                                </div>
+                              )}
+                            </div>
+                          ))}
                         </div>
+                      ) : (
+                        <>
+                          <h3 className="font-display font-bold text-base text-slate-900 mt-0.5">
+                            {items[0].quantity}x {items[0].productName}
+                          </h3>
+                          {items[0].variant && (
+                            <div className="text-xs text-slate-600">
+                              Diseño: <strong>{items[0].variant}</strong>
+                            </div>
+                          )}
+                        </>
                       )}
-                      <div className="text-xs text-slate-500">
+                      <div className="text-xs text-slate-500 mt-0.5">
                         Cliente:{' '}
                         <strong className="text-slate-700">
                           {sale.clientName || 'Consumidor Final'}
@@ -481,14 +513,19 @@ export const SalesView: React.FC<SalesViewProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {filteredSales.map((sale) => {
+                  const items = getSaleItems(sale);
                   const addonsCost = (sale.addons || []).reduce(
                     (acc, a) => acc + a.quantity * a.unitCost,
+                    0
+                  );
+                  const itemsCost = items.reduce(
+                    (acc, it) => acc + it.quantity * it.unitCost,
                     0
                   );
                   const prodCost =
                     sale.totalProductCost !== undefined
                       ? sale.totalProductCost
-                      : sale.quantity * sale.unitCost + addonsCost;
+                      : itemsCost + addonsCost;
                   const pkgCost =
                     sale.totalPackagingCost !== undefined
                       ? sale.totalPackagingCost
@@ -523,19 +560,25 @@ export const SalesView: React.FC<SalesViewProps> = ({
                       </td>
 
                       <td className="py-3 px-2 break-words">
-                        <div className="flex items-start gap-1.5">
-                          <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-lg bg-slate-100 font-bold text-[11px] text-slate-800 shrink-0">
-                            {sale.quantity}x
-                          </span>
-                          <span className="font-bold text-slate-900 text-xs xl:text-sm leading-snug">
-                            {sale.productName}
-                          </span>
+                        <div className="space-y-1">
+                          {items.map((it) => (
+                            <div key={it.id}>
+                              <div className="flex items-start gap-1.5">
+                                <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-lg bg-slate-100 font-bold text-[11px] text-slate-800 shrink-0">
+                                  {it.quantity}x
+                                </span>
+                                <span className="font-bold text-slate-900 text-xs xl:text-sm leading-snug">
+                                  {it.productName}
+                                </span>
+                              </div>
+                              {it.variant && (
+                                <div className="text-[11px] text-slate-600 mt-0.5 leading-snug pl-7">
+                                  Diseño: <strong>{it.variant}</strong>
+                                </div>
+                              )}
+                            </div>
+                          ))}
                         </div>
-                        {sale.variant && (
-                          <div className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                            Diseño: <strong>{sale.variant}</strong>
-                          </div>
-                        )}
                         <div className="mt-1">
                           {isNoPkg ? (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">

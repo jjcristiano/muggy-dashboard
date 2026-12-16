@@ -48,6 +48,17 @@ export interface Product {
   priceHistory: PriceHistoryItem[];
 }
 
+export interface SaleItem {
+  id: string;
+  productId: string;
+  productName: string;
+  category: string;
+  variant: string;
+  quantity: number;
+  unitPrice: number;
+  unitCost: number;
+}
+
 export interface SaleAddon {
   id: string;
   name: string;
@@ -90,6 +101,7 @@ export interface Sale {
   createdAt: string; // ISO string
   clientId?: string;
   clientName: string; // opcional
+  items?: SaleItem[]; // Múltiples productos en un mismo pedido (compatible con ventas simples anteriores)
   productId: string;
   productName: string;
   category: string;

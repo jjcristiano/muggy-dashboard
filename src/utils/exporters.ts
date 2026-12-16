@@ -3,10 +3,11 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Sale } from '../types';
 import { formatARS, formatShortDate, getTodayAR } from './formatters';
-import { computeStatsForSales, getTopProducts } from './analytics';
+import { computeStatsForSales, getSaleItems, getTopProducts } from './analytics';
 
 function mapSalesToRows(sales: Sale[]) {
   return sales.map((s) => {
+    const items = getSaleItems(s);
     const addonsRev = (s.addons || []).reduce(
       (a, ad) => a + ad.quantity * ad.unitPrice,
       0
@@ -15,15 +16,33 @@ function mapSalesToRows(sales: Sale[]) {
       (a, ad) => a + ad.quantity * ad.unitCost,
       0
     );
+    const itemsCost = items.reduce(
+      (a, it) => a + it.quantity * it.unitCost,
+      0
+    );
     const prodCost =
       s.totalProductCost !== undefined
         ? s.totalProductCost
-        : s.quantity * s.unitCost + addonsCost;
+        : itemsCost + addonsCost;
     const pkgCost =
       s.totalPackagingCost !== undefined
         ? s.totalPackagingCost
         : s.quantity * (s.unitPackagingCost || 0);
     const netProfit = s.netProfit !== undefined ? s.netProfit : s.grossProfit;
+    const productoLabel =
+      items.length > 1
+        ? items.map((it) => `${it.quantity}x ${it.productName}`).join(' + ')
+        : items[0].productName;
+    const categoriaLabel = Array.from(
+      new Set(items.map((it) => it.category).filter(Boolean))
+    ).join(', ');
+    const varianteLabel =
+      items.length > 1
+        ? items
+            .map((it) => (it.variant ? `${it.productName}: ${it.variant}` : ''))
+            .filter(Boolean)
+            .join(' | ') || '-'
+        : items[0].variant || '-';
 
     return {
       Fecha: formatShortDate(s.date),
@@ -35,9 +54,9 @@ function mapSalesToRows(sales: Sale[]) {
           : s.packagingMode === 'personalizada'
           ? 'Presentación personalizada'
           : 'Con presentación',
-      Producto: s.productName,
-      Categoría: s.category,
-      Variante: s.variant || '-',
+      Producto: productoLabel,
+      Categoría: categoriaLabel,
+      Variante: varianteLabel,
       Cantidad: s.quantity,
       'Precio Unit. (ARS)': s.unitPrice,
       'Adicionales (ARS)': addonsRev,
@@ -255,24 +274,42 @@ export function exportSalesToPDF(sales: Sale[], periodLabel: string) {
       ],
     ],
     body: sales.map((s) => {
+      const items = getSaleItems(s);
       const addonsCost = (s.addons || []).reduce(
         (a, ad) => a + ad.quantity * ad.unitCost,
+        0
+      );
+      const itemsCost = items.reduce(
+        (a, it) => a + it.quantity * it.unitCost,
         0
       );
       const prodCost =
         s.totalProductCost !== undefined
           ? s.totalProductCost
-          : s.quantity * s.unitCost + addonsCost;
+          : itemsCost + addonsCost;
       const pkgCost =
         s.totalPackagingCost !== undefined
           ? s.totalPackagingCost
           : s.quantity * (s.unitPackagingCost || 0);
       const netProfit = s.netProfit !== undefined ? s.netProfit : s.grossProfit;
+      const prodCell =
+        items.length > 1
+          ? items
+              .map(
+                (it) =>
+                  `${it.quantity}x ${it.productName}${
+                    it.variant ? ` (${it.variant})` : ''
+                  }`
+              )
+              .join(' + ')
+          : items[0].variant
+          ? `${items[0].productName} (${items[0].variant})`
+          : items[0].productName;
 
       return [
         formatShortDate(s.date),
         s.clientName || 'Consumidor Final',
-        s.variant ? `${s.productName} (${s.variant})` : s.productName,
+        prodCell,
         String(s.quantity),
         s.packagingMode === 'sin_presentacion' ? 'Sin pkg' : 'Con pkg',
         formatARS(s.totalRevenue),

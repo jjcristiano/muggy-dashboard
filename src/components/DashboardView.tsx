@@ -24,6 +24,7 @@ import {
   filterValidSales,
   getCommercialSummary,
   getDashboardComparisons,
+  getSaleItems,
   getTopProducts,
 } from '../utils/analytics';
 import { resolveEphemerides } from '../utils/ephemerides';
@@ -791,6 +792,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     sale.netProfit !== undefined
                       ? sale.netProfit
                       : sale.grossProfit;
+                  const items = getSaleItems(sale);
+                  const productHeadline =
+                    items.length > 1
+                      ? items
+                          .map((it) => `${it.quantity}x ${it.productName}`)
+                          .join(' + ')
+                      : `${items[0].productName}${
+                          items[0].variant ? ` (${items[0].variant})` : ''
+                        }`;
                   return (
                     <div
                       key={sale.id}
@@ -812,8 +822,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
                       </div>
                       <div className="font-bold text-slate-900 text-sm">
-                        {sale.productName}
-                        {sale.variant ? ` (${sale.variant})` : ''}
+                        {productHeadline}
                       </div>
                       <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60">
                         <div>
@@ -850,6 +859,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         sale.netProfit !== undefined
                           ? sale.netProfit
                           : sale.grossProfit;
+                      const items = getSaleItems(sale);
                       return (
                         <tr
                           key={sale.id}
@@ -860,15 +870,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             {formatShortDate(sale.date)}
                           </td>
                           <td className="py-3 px-3">
-                            <div className="font-bold text-slate-800 text-sm">
-                              {sale.productName}
-                              {sale.variant && (
-                                <span className="text-slate-500 font-normal">
-                                  {' '}
-                                  — {sale.variant}
-                                </span>
-                              )}
-                            </div>
+                            {items.length > 1 ? (
+                              <div className="space-y-0.5">
+                                {items.map((it) => (
+                                  <div
+                                    key={it.id}
+                                    className="font-bold text-slate-800 text-xs sm:text-sm"
+                                  >
+                                    {it.quantity}x {it.productName}
+                                    {it.variant && (
+                                      <span className="text-slate-500 font-normal">
+                                        {' '}
+                                        — {it.variant}
+                                      </span>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="font-bold text-slate-800 text-sm">
+                                {items[0].productName}
+                                {items[0].variant && (
+                                  <span className="text-slate-500 font-normal">
+                                    {' '}
+                                    — {items[0].variant}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             <div className="text-xs text-slate-400">
                               {sale.clientName || 'Consumidor Final'} •{' '}
                               {sale.packagingMode === 'sin_presentacion'

@@ -134,7 +134,12 @@ export function buildPickupReadyMessage(
 ): string {
   const firstName = getFriendlyFirstName(sale.clientName);
   const greeting = firstName ? `¡Hola ${firstName}!` : '¡Hola!';
-  const productDesc = `${sale.quantity}x ${sale.productName.trim()}`;
+  const productDesc =
+    sale.items && sale.items.length > 0
+      ? sale.items
+          .map((it) => `${it.quantity}x ${it.productName.trim()}`)
+          .join(' + ')
+      : `${sale.quantity}x ${sale.productName.trim()}`;
   const pickupAddress = resolvePickupAddress(customAddress);
 
   const template =

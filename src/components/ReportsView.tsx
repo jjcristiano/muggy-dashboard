@@ -19,6 +19,7 @@ import {
   computeStatsForSales,
   filterSalesByDateRange,
   filterValidSales,
+  getSaleItems,
   getTopProducts,
 } from '../utils/analytics';
 import {
@@ -89,8 +90,17 @@ export const ReportsView: React.FC = () => {
     );
 
     return base.filter((s) => {
-      if (categoryFilter !== 'ALL' && s.category !== categoryFilter) return false;
-      if (productFilter !== 'ALL' && s.productId !== productFilter) return false;
+      const items = getSaleItems(s);
+      if (
+        categoryFilter !== 'ALL' &&
+        !items.some((it) => it.category === categoryFilter)
+      )
+        return false;
+      if (
+        productFilter !== 'ALL' &&
+        !items.some((it) => it.productId === productFilter)
+      )
+        return false;
       if (paymentMethodFilter !== 'ALL' && s.paymentMethod !== paymentMethodFilter)
         return false;
       if (saleChannelFilter !== 'ALL' && s.saleChannel !== saleChannelFilter)

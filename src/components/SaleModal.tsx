@@ -18,11 +18,14 @@ import { useMuggy } from '../context/MuggyContext';
 import {
   PackagingMode,
   PaymentStatus,
+  Product,
   Sale,
   SaleAddon,
+  SaleItem,
   SaleModality,
   SalePackagingItemSnapshot,
 } from '../types';
+import { getSaleItems } from '../utils/analytics';
 import { formatARS, getTodayAR } from '../utils/formatters';
 
 interface SaleModalProps {
@@ -31,12 +34,26 @@ interface SaleModalProps {
   editingSale?: Sale | null;
 }
 
+interface ModalSaleItem {
+  id: string;
+  productId: string;
+  variant: string;
+  quantity: number;
+  unitPrice: number;
+  unitCost: number;
+  manualPrice: boolean;
+}
+
 const MODALITIES: SaleModality[] = [
   'Minorista con presentación',
   'Mayorista con presentación',
   'Mayorista sin presentación',
   'Venta personalizada',
 ];
+
+function createEmptyItemId(): string {
+  return `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
 
 export const SaleModal: React.FC<SaleModalProps> = ({
   isOpen,
@@ -59,17 +76,27 @@ export const SaleModal: React.FC<SaleModalProps> = ({
   const addonCatalogProducts = products.filter((p) => p.active && p.isAddon);
   const activePackagingComponents = packagingComponents.filter((c) => c.active);
 
-  // Pasos rápidos Mobile-First (visibles siempre arriba)
-  const [productId, setProductId] = useState<string>(activeProducts[0]?.id || '');
-  const [quantity, setQuantity] = useState<number>(1);
+  // Pasos rápidos Mobile-First: Lista de productos combinables en el mismo pedido
+  const [items, setItems] = useState<ModalSaleItem[]>(() => {
+    const firstProd = activeProducts[0];
+    return [
+      {
+        id: 'item-init',
+        productId: firstProd?.id || '',
+        variant: '',
+        quantity: 1,
+        unitPrice: firstProd ? firstProd.unitPrice : 0,
+        unitCost: firstProd ? firstProd.unitCost : 0,
+        manualPrice: false,
+      },
+    ];
+  });
   const [saleModality, setSaleModality] = useState<SaleModality>(
     'Minorista con presentación'
   );
   const [packagingMode, setPackagingMode] =
     useState<PackagingMode>('con_presentacion');
   const [customSelectedPkgIds, setCustomSelectedPkgIds] = useState<string[]>([]);
-  const [unitPrice, setUnitPrice] = useState<number>(0);
-  const [unitCost, setUnitCost] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState<string>(
     settings.paymentMethods[0] || 'Transferencia'
   );
@@ -80,7 +107,6 @@ export const SaleModal: React.FC<SaleModalProps> = ({
   const [date, setDate] = useState(getTodayAR());
   const [clientId, setClientId] = useState<string>('');
   const [clientName, setClientName] = useState<string>('');
-  const [variant, setVariant] = useState<string>('');
   const [discount, setDiscount] = useState<number>(0);
   const [otherCosts, setOtherCosts] = useState<number>(0);
   const [addons, setAddons] = useState<SaleAddon[]>([]);
@@ -99,7 +125,45 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     SalePackagingItemSnapshot[] | null
   >(null);
 
-  const selectedProduct = products.find((p) => p.id === productId);
+  // Precio automático de cada modelo considerando la cantidad total combinada del pedido
+  const getAutoUnitPrice = (
+    prod: Product | undefined,
+    totalUnits: number,
+    modality: SaleModality,
+    forceRetail = false
+  ): number => {
+    if (!prod || prod.isCustomPrice) return 0;
+    if (forceRetail) return prod.unitPrice;
+    const isWholesaleModality =
+      modality === 'Mayorista con presentación' ||
+      modality === 'Mayorista sin presentación';
+    if (
+      prod.bulkPrice !== null &&
+      (isWholesaleModality || totalUnits >= (prod.bulkMinQty || 2))
+    ) {
+      return prod.bulkPrice;
+    }
+    return prod.unitPrice;
+  };
+
+  const applyAutoPricingToItems = (
+    nextItems: ModalSaleItem[],
+    nextModality: SaleModality,
+    forceRetail = false
+  ): ModalSaleItem[] => {
+    const totalUnits = nextItems.reduce(
+      (sum, it) => sum + (Number(it.quantity) || 0),
+      0
+    );
+    return nextItems.map((it) => {
+      const prod = products.find((p) => p.id === it.productId);
+      if (!prod || prod.isCustomPrice || it.manualPrice) return it;
+      return {
+        ...it,
+        unitPrice: getAutoUnitPrice(prod, totalUnits, nextModality, forceRetail),
+      };
+    });
+  };
 
   // Inicializar estado al abrir el modal
   useEffect(() => {
@@ -117,9 +181,29 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       setClientId(editingSale.clientId || matchedClient?.id || '');
       setClientName(editingSale.clientName || '');
       setNewClientPhone(matchedClient?.phone || '');
-      setProductId(editingSale.productId);
-      setVariant(editingSale.variant || '');
-      setQuantity(editingSale.quantity);
+
+      const loadedItems: ModalSaleItem[] = getSaleItems(editingSale).map(
+        (it, idx) => {
+          const prod = products.find((p) => p.id === it.productId);
+          const isStandardPrice = Boolean(
+            prod &&
+              !prod.isCustomPrice &&
+              (it.unitPrice === prod.unitPrice ||
+                (prod.bulkPrice !== null && it.unitPrice === prod.bulkPrice))
+          );
+          return {
+            id: it.id || `${editingSale.id}-item-${idx}`,
+            productId: it.productId,
+            variant: it.variant || '',
+            quantity: Math.max(1, Number(it.quantity) || 1),
+            unitPrice: Number(it.unitPrice) || 0,
+            unitCost: Number(it.unitCost) || 0,
+            manualPrice: !isStandardPrice,
+          };
+        }
+      );
+      setItems(loadedItems);
+
       setSaleModality(
         editingSale.saleModality || 'Minorista con presentación'
       );
@@ -144,8 +228,6 @@ export const SaleModal: React.FC<SaleModalProps> = ({
         );
       }
 
-      setUnitPrice(editingSale.unitPrice);
-      setUnitCost(editingSale.unitCost);
       setDiscount(editingSale.discount || 0);
       setOtherCosts(editingSale.otherCosts || 0);
       setAddons(editingSale.addons || []);
@@ -161,9 +243,17 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       setClientId('');
       setClientName('');
       setNewClientPhone('');
-      setProductId(firstProd?.id || '');
-      setVariant(firstProd?.variants[0] || '');
-      setQuantity(1);
+      setItems([
+        {
+          id: createEmptyItemId(),
+          productId: firstProd?.id || '',
+          variant: '',
+          quantity: 1,
+          unitPrice: firstProd ? firstProd.unitPrice : 0,
+          unitCost: firstProd ? firstProd.unitCost : 0,
+          manualPrice: false,
+        },
+      ]);
       setSaleModality('Minorista con presentación');
       setPackagingMode('con_presentacion');
       setHistoricalPkgSnapshot(null);
@@ -172,8 +262,6 @@ export const SaleModal: React.FC<SaleModalProps> = ({
           .filter((c) => c.defaultIncluded)
           .map((c) => c.id)
       );
-      setUnitPrice(firstProd ? firstProd.unitPrice : 0);
-      setUnitCost(firstProd ? firstProd.unitCost : 0);
       setDiscount(0);
       setOtherCosts(0);
       setAddons([]);
@@ -186,58 +274,130 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     }
   }, [isOpen, editingSale]);
 
-  // Calcular el precio sugerido según producto, cantidad y modalidad
-  const applySuggestedPrice = (
-    prodId: string,
-    qty: number,
-    modality: SaleModality
+  const totalQuantity = items.reduce(
+    (sum, it) => sum + (Number(it.quantity) || 0),
+    0
+  );
+
+  // Sincroniza modalidad y precios promocionales cuando cambia el total de unidades combinadas
+  const commitItemsAndRecalculate = (
+    rawItems: ModalSaleItem[],
+    currentModality = saleModality
   ) => {
-    const prod = products.find((p) => p.id === prodId);
-    if (!prod || prod.isCustomPrice) return;
-
-    const isWholesaleModality =
-      modality === 'Mayorista con presentación' ||
-      modality === 'Mayorista sin presentación';
-
+    const nextTotalUnits = rawItems.reduce(
+      (sum, it) => sum + (Number(it.quantity) || 0),
+      0
+    );
+    let nextModality = currentModality;
     if (
-      prod.bulkPrice !== null &&
-      (isWholesaleModality || qty >= (prod.bulkMinQty || 2))
+      nextTotalUnits >= 2 &&
+      currentModality === 'Minorista con presentación'
     ) {
-      setUnitPrice(prod.bulkPrice);
-    } else {
-      setUnitPrice(prod.unitPrice);
-    }
-  };
-
-  const handleProductChange = (newProdId: string) => {
-    setProductId(newProdId);
-    const prod = products.find((p) => p.id === newProdId);
-    if (prod) {
-      setVariant(prod.variants[0] || '');
-      setUnitCost(prod.unitCost);
-      if (prod.isCustomPrice) {
-        setUnitPrice(0);
-      } else {
-        applySuggestedPrice(newProdId, quantity, saleModality);
-      }
-    }
-  };
-
-  const handleQuantityChange = (newQty: number) => {
-    const validQty = Math.max(1, newQty);
-    setQuantity(validQty);
-
-    // Si pasa a 2 o más unidades y estaba en Minorista con presentación, sugerir Mayorista con presentación manteniendo el packaging seleccionado
-    let nextModality = saleModality;
-    if (validQty >= 2 && saleModality === 'Minorista con presentación') {
       nextModality = 'Mayorista con presentación';
       setSaleModality(nextModality);
-    } else if (validQty === 1 && saleModality === 'Mayorista con presentación') {
+    } else if (
+      nextTotalUnits === 1 &&
+      currentModality === 'Mayorista con presentación'
+    ) {
       nextModality = 'Minorista con presentación';
       setSaleModality(nextModality);
     }
 
-    applySuggestedPrice(productId, validQty, nextModality);
+    setItems(applyAutoPricingToItems(rawItems, nextModality));
+  };
+
+  const handleItemProductChange = (itemId: string, newProdId: string) => {
+    const prod = products.find((p) => p.id === newProdId);
+    const updated = items.map((it) => {
+      if (it.id !== itemId) return it;
+      return {
+        ...it,
+        productId: newProdId,
+        variant: '',
+        unitCost: prod ? prod.unitCost : 0,
+        unitPrice: prod
+          ? getAutoUnitPrice(prod, totalQuantity, saleModality)
+          : 0,
+        manualPrice: false,
+      };
+    });
+    commitItemsAndRecalculate(updated);
+  };
+
+  const handleItemQuantityChange = (itemId: string, newQty: number) => {
+    const validQty = Math.max(1, Number(newQty) || 1);
+    const updated = items.map((it) =>
+      it.id === itemId ? { ...it, quantity: validQty } : it
+    );
+    commitItemsAndRecalculate(updated);
+  };
+
+  const handleItemVariantChange = (itemId: string, variantVal: string) => {
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === itemId ? { ...it, variant: variantVal } : it
+      )
+    );
+  };
+
+  const handleItemUnitPriceChange = (
+    itemId: string,
+    nextPrice: number,
+    manualFlag?: boolean
+  ) => {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== itemId) return it;
+        const prod = products.find((p) => p.id === it.productId);
+        const autoPrice = getAutoUnitPrice(prod, totalQuantity, saleModality);
+        const isManual =
+          manualFlag !== undefined
+            ? manualFlag
+            : Boolean(prod?.isCustomPrice) || nextPrice !== autoPrice;
+        return {
+          ...it,
+          unitPrice: Math.max(0, Number(nextPrice) || 0),
+          manualPrice: isManual,
+        };
+      })
+    );
+  };
+
+  const handleItemUnitCostChange = (itemId: string, nextCost: number) => {
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === itemId
+          ? { ...it, unitCost: Math.max(0, Number(nextCost) || 0) }
+          : it
+      )
+    );
+  };
+
+  const handleAddItem = () => {
+    if (activeProducts.length === 0) return;
+    const usedIds = new Set(items.map((it) => it.productId));
+    const suggestedProd =
+      activeProducts.find((p) => !usedIds.has(p.id)) ||
+      activeProducts[1] ||
+      activeProducts[0];
+
+    const newItem: ModalSaleItem = {
+      id: createEmptyItemId(),
+      productId: suggestedProd.id,
+      variant: '',
+      quantity: 1,
+      unitPrice: suggestedProd.unitPrice,
+      unitCost: suggestedProd.unitCost,
+      manualPrice: false,
+    };
+
+    commitItemsAndRecalculate([...items, newItem]);
+  };
+
+  const handleRemoveItem = (itemId: string) => {
+    if (items.length <= 1) return;
+    const remaining = items.filter((it) => it.id !== itemId);
+    commitItemsAndRecalculate(remaining);
   };
 
   const handleModalityChange = (nextModality: SaleModality) => {
@@ -246,29 +406,40 @@ export const SaleModal: React.FC<SaleModalProps> = ({
 
     if (nextModality === 'Minorista con presentación') {
       setPackagingMode('con_presentacion');
-      if (selectedProduct && !selectedProduct.isCustomPrice) {
-        setUnitPrice(selectedProduct.unitPrice);
-      }
-    } else if (nextModality === 'Mayorista con presentación') {
-      setPackagingMode('con_presentacion');
-      if (quantity < 2) setQuantity(2);
-      if (selectedProduct && !selectedProduct.isCustomPrice) {
-        setUnitPrice(
-          selectedProduct.bulkPrice !== null
-            ? selectedProduct.bulkPrice
-            : selectedProduct.unitPrice
-        );
-      }
-    } else if (nextModality === 'Mayorista sin presentación') {
-      setPackagingMode('sin_presentacion');
-      if (quantity < 2) setQuantity(2);
-      if (selectedProduct && !selectedProduct.isCustomPrice) {
-        setUnitPrice(
-          selectedProduct.bulkPrice !== null
-            ? selectedProduct.bulkPrice
-            : selectedProduct.unitPrice
-        );
-      }
+      setItems((prev) =>
+        prev.map((it) => {
+          const prod = products.find((p) => p.id === it.productId);
+          if (!prod || prod.isCustomPrice) return it;
+          return {
+            ...it,
+            unitPrice: prod.unitPrice,
+            manualPrice: totalQuantity >= (prod.bulkMinQty || 2),
+          };
+        })
+      );
+    } else if (
+      nextModality === 'Mayorista con presentación' ||
+      nextModality === 'Mayorista sin presentación'
+    ) {
+      setPackagingMode(
+        nextModality === 'Mayorista sin presentación'
+          ? 'sin_presentacion'
+          : 'con_presentacion'
+      );
+      setItems((prev) => {
+        const bumped =
+          totalQuantity < 2 && prev.length > 0
+            ? prev.map((it, idx) =>
+                idx === 0 ? { ...it, quantity: 2 } : it
+              )
+            : prev;
+        const resetManual = bumped.map((it) => {
+          const prod = products.find((p) => p.id === it.productId);
+          if (!prod || prod.isCustomPrice) return it;
+          return { ...it, manualPrice: false };
+        });
+        return applyAutoPricingToItems(resetManual, nextModality);
+      });
     } else {
       // Venta personalizada
       setPackagingMode('personalizada');
@@ -344,10 +515,17 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     (sum, item) => sum + (Number(item.unitCost) || 0),
     0
   );
-  const totalPackagingCost = quantity * unitPackagingCost;
+  const totalPackagingCost = totalQuantity * unitPackagingCost;
 
   // Cálculos automáticos de Facturación, Costo de Productos, Packaging y Ganancia
-  const baseProductsSubtotal = quantity * (Number(unitPrice) || 0);
+  const baseProductsSubtotal = items.reduce(
+    (acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0),
+    0
+  );
+  const baseProductsCost = items.reduce(
+    (acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitCost) || 0),
+    0
+  );
   const addonsRevenueTotal = addons.reduce(
     (acc, a) => acc + (Number(a.quantity) || 0) * (Number(a.unitPrice) || 0),
     0
@@ -362,9 +540,10 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     baseProductsSubtotal + addonsRevenueTotal - (Number(discount) || 0)
   );
 
-  const totalProductCost =
-    quantity * (Number(unitCost) || 0) + addonsCostTotal;
-  const unitTotalCost = (Number(unitCost) || 0) + unitPackagingCost;
+  const totalProductCost = baseProductsCost + addonsCostTotal;
+  const avgUnitBaseCost =
+    totalQuantity > 0 ? Math.round(baseProductsCost / totalQuantity) : 0;
+  const unitTotalCost = avgUnitBaseCost + unitPackagingCost;
   const totalCost =
     totalProductCost + totalPackagingCost + (Number(otherCosts) || 0);
 
@@ -388,21 +567,40 @@ export const SaleModal: React.FC<SaleModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedProduct) {
-      setErrorMsg('Por favor seleccioná un producto del catálogo.');
+    if (items.length === 0) {
+      setErrorMsg('Por favor agregá al menos un producto.');
       return;
     }
-    if (quantity < 1) {
-      setErrorMsg('La cantidad debe ser al menos 1 unidad.');
-      return;
-    }
-    if (unitPrice <= 0) {
-      setErrorMsg(
-        selectedProduct.isCustomPrice
-          ? 'Este producto tiene precio a consultar: ingresá el precio unitario de venta.'
-          : 'El precio unitario debe ser mayor a $0.'
-      );
-      return;
+
+    const builtItems: SaleItem[] = [];
+    for (const it of items) {
+      const prod = products.find((p) => p.id === it.productId);
+      if (!prod) {
+        setErrorMsg('Por favor seleccioná un producto válido del catálogo.');
+        return;
+      }
+      if ((Number(it.quantity) || 0) < 1) {
+        setErrorMsg(`La cantidad de "${prod.name}" debe ser al menos 1 unidad.`);
+        return;
+      }
+      if ((Number(it.unitPrice) || 0) <= 0) {
+        setErrorMsg(
+          prod.isCustomPrice
+            ? `"${prod.name}" tiene precio a consultar: ingresá su precio unitario de venta.`
+            : `El precio unitario de "${prod.name}" debe ser mayor a $0.`
+        );
+        return;
+      }
+      builtItems.push({
+        id: it.id,
+        productId: prod.id,
+        productName: prod.name,
+        category: prod.category,
+        variant: it.variant.trim(),
+        quantity: Number(it.quantity),
+        unitPrice: Number(it.unitPrice),
+        unitCost: Number(it.unitCost) || 0,
+      });
     }
 
     let finalClientId = clientId || undefined;
@@ -442,24 +640,51 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       }
     }
 
-    // Guardar copia histórica completa de precios y costos vigentes en este momento
+    const uniqueCategories = Array.from(
+      new Set(builtItems.map((it) => it.category).filter(Boolean))
+    );
+    const summaryProductName =
+      builtItems.length === 1
+        ? builtItems[0].productName
+        : builtItems
+            .map((it) => `${it.quantity}x ${it.productName}`)
+            .join(' + ');
+    const summaryVariant =
+      builtItems.length === 1
+        ? builtItems[0].variant
+        : builtItems
+            .map((it) =>
+              it.variant ? `${it.productName}: ${it.variant}` : ''
+            )
+            .filter(Boolean)
+            .join(' / ');
+
+    // Guardar copia histórica completa de precios, ítems y costos vigentes en este momento
     const payload: Omit<Sale, 'id' | 'createdAt'> = {
       date,
       clientId: finalClientId,
       clientName: finalClientName,
-      productId: selectedProduct.id,
-      productName: selectedProduct.name,
-      category: selectedProduct.category,
-      variant: variant.trim(),
-      quantity: Number(quantity),
+      items: builtItems,
+      productId: builtItems[0].productId,
+      productName: summaryProductName,
+      category:
+        uniqueCategories.length === 1 ? uniqueCategories[0] : 'Combinado',
+      variant: summaryVariant,
+      quantity: totalQuantity,
       saleModality,
       packagingMode,
       packagingItemsSnapshot: currentPkgSnapshot,
       unitPackagingCost,
       totalPackagingCost,
-      unitPrice: Number(unitPrice),
+      unitPrice:
+        builtItems.length === 1
+          ? builtItems[0].unitPrice
+          : Math.round(baseProductsSubtotal / Math.max(1, totalQuantity)),
       discount: Number(discount) || 0,
-      unitCost: Number(unitCost) || 0,
+      unitCost:
+        builtItems.length === 1
+          ? builtItems[0].unitCost
+          : avgUnitBaseCost,
       totalProductCost,
       unitTotalCost,
       addons,
@@ -526,103 +751,275 @@ export const SaleModal: React.FC<SaleModalProps> = ({
             </div>
           )}
 
-          {/* PASO 1 y 2: Producto y Cantidad con botones táctiles grandes */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-8">
-              <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600 mb-1">
-                1. Producto *
+          {/* PASO 1 y 2: Productos y Cantidades (permite combinar modelos en la misma venta) */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                1. Productos y Cantidades ({totalQuantity} u.{' '}
+                {totalQuantity === 1 ? 'total' : 'totales'}) *
               </label>
-              <select
-                value={productId}
-                onChange={(e) => handleProductChange(e.target.value)}
-                className="w-full px-3.5 py-3 rounded-2xl border-2 border-slate-200 focus:border-[#FF0080] outline-none text-sm font-bold bg-white text-slate-900"
-              >
-                {settings.categories.map((cat) => {
-                  const prodsInCat = activeProducts.filter(
-                    (p) => p.category === cat
-                  );
-                  if (prodsInCat.length === 0) return null;
-                  return (
-                    <optgroup key={cat} label={`— ${cat} —`}>
-                      {prodsInCat.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}{' '}
-                          {p.isCustomPrice
-                            ? '(Precio manual)'
-                            : `(${formatARS(p.unitPrice)})`}
-                        </option>
-                      ))}
-                    </optgroup>
-                  );
-                })}
-              </select>
+              {totalQuantity >= 2 && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-[#0088CC] text-[11px] font-bold">
+                  <Sparkles className="w-3 h-3" />
+                  {items.length > 1
+                    ? 'Combinado 2+ u.: aplica precio promo de cada modelo'
+                    : '2+ u.: precio promocional aplicado'}
+                </span>
+              )}
             </div>
 
-            <div className="sm:col-span-4">
-              <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600 mb-1">
-                2. Cantidad *
-              </label>
-              <div className="flex items-center h-[46px]">
-                <button
-                  type="button"
-                  onClick={() => handleQuantityChange(quantity - 1)}
-                  className="w-12 h-full rounded-l-2xl bg-slate-100 active:bg-slate-200 border-2 border-r-0 border-slate-200 font-bold text-lg text-slate-700 flex items-center justify-center"
-                >
-                  −
-                </button>
-                <input
-                  type="number"
-                  min={1}
-                  value={quantity}
-                  onChange={(e) => handleQuantityChange(Number(e.target.value))}
-                  className="w-full h-full text-center border-y-2 border-slate-200 font-display font-bold text-base outline-none bg-white"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleQuantityChange(quantity + 1)}
-                  className="w-12 h-full rounded-r-2xl bg-pink-50 active:bg-pink-100 border-2 border-l-0 border-pink-200 font-bold text-lg text-[#FF0080] flex items-center justify-center"
-                >
-                  +
-                </button>
-              </div>
+            <div className="space-y-2.5">
+              {items.map((item, idx) => {
+                const itemProd = products.find((p) => p.id === item.productId);
+                const hasPromo = Boolean(
+                  itemProd &&
+                    !itemProd.isCustomPrice &&
+                    itemProd.bulkPrice !== null
+                );
+                const isBulkActive = Boolean(
+                  hasPromo && item.unitPrice === itemProd?.bulkPrice
+                );
+                const variantListId = `product-variants-list-${item.id}`;
+
+                return (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded-2xl bg-slate-50/80 border border-slate-200 space-y-2.5"
+                  >
+                    {items.length > 1 && (
+                      <div className="flex items-center justify-between pb-1 border-b border-slate-200/70">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#FF0080]">
+                          Producto #{idx + 1}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-slate-700">
+                            Subtotal: {formatARS(item.quantity * item.unitPrice)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveItem(item.id)}
+                            title="Quitar este producto"
+                            className="p-1 rounded-lg text-rose-500 hover:bg-rose-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                      <div className="sm:col-span-8">
+                        <select
+                          value={item.productId}
+                          onChange={(e) =>
+                            handleItemProductChange(item.id, e.target.value)
+                          }
+                          aria-label={`Producto ${idx + 1}`}
+                          className="w-full px-3.5 py-2.5 rounded-2xl border-2 border-slate-200 focus:border-[#FF0080] outline-none text-sm font-bold bg-white text-slate-900"
+                        >
+                          {settings.categories.map((cat) => {
+                            const prodsInCat = activeProducts.filter(
+                              (p) => p.category === cat
+                            );
+                            if (prodsInCat.length === 0) return null;
+                            return (
+                              <optgroup key={cat} label={`— ${cat} —`}>
+                                {prodsInCat.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name}{' '}
+                                    {p.isCustomPrice
+                                      ? '(Precio manual)'
+                                      : p.bulkPrice !== null
+                                      ? `(${formatARS(p.unitPrice)} · 2+: ${formatARS(p.bulkPrice)})`
+                                      : `(${formatARS(p.unitPrice)})`}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            );
+                          })}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-4">
+                        <div className="flex items-center h-[44px]">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleItemQuantityChange(
+                                item.id,
+                                item.quantity - 1
+                              )
+                            }
+                            className="w-11 h-full rounded-l-2xl bg-slate-100 active:bg-slate-200 border-2 border-r-0 border-slate-200 font-bold text-lg text-slate-700 flex items-center justify-center"
+                          >
+                            −
+                          </button>
+                          <input
+                            type="number"
+                            min={1}
+                            value={item.quantity}
+                            onChange={(e) =>
+                              handleItemQuantityChange(
+                                item.id,
+                                Number(e.target.value)
+                              )
+                            }
+                            aria-label={`Cantidad producto ${idx + 1}`}
+                            className="w-full h-full text-center border-y-2 border-slate-200 font-display font-bold text-base outline-none bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleItemQuantityChange(
+                                item.id,
+                                item.quantity + 1
+                              )
+                            }
+                            className="w-11 h-full rounded-r-2xl bg-pink-50 active:bg-pink-100 border-2 border-l-0 border-pink-200 font-bold text-lg text-[#FF0080] flex items-center justify-center"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                      <div className="sm:col-span-5">
+                        <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
+                          <label className="text-[11px] font-bold text-slate-700">
+                            Precio Unit. (ARS) *
+                          </label>
+                          {hasPromo && itemProd && (
+                            <div className="flex items-center gap-1 text-[10px]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleItemUnitPriceChange(
+                                    item.id,
+                                    itemProd.unitPrice,
+                                    totalQuantity >= (itemProd.bulkMinQty || 2)
+                                  )
+                                }
+                                className={`px-1.5 py-0.5 rounded font-bold border ${
+                                  item.unitPrice === itemProd.unitPrice
+                                    ? 'bg-[#FF0080] text-white border-[#FF0080]'
+                                    : 'bg-white text-slate-600 border-slate-200'
+                                }`}
+                              >
+                                1u: {formatARS(itemProd.unitPrice)}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleItemUnitPriceChange(
+                                    item.id,
+                                    itemProd.bulkPrice!,
+                                    false
+                                  )
+                                }
+                                className={`px-1.5 py-0.5 rounded font-bold border ${
+                                  isBulkActive
+                                    ? 'bg-[#00A8E8] text-white border-[#00A8E8]'
+                                    : 'bg-white text-slate-600 border-slate-200'
+                                }`}
+                              >
+                                {itemProd.bulkMinQty || 2}+:{' '}
+                                {formatARS(itemProd.bulkPrice!)}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        <div className="relative">
+                          <span className="absolute left-3 top-2 text-slate-400 font-bold text-xs">
+                            $
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={item.unitPrice}
+                            onChange={(e) =>
+                              handleItemUnitPriceChange(
+                                item.id,
+                                Number(e.target.value)
+                              )
+                            }
+                            className="w-full pl-6 pr-2.5 py-2 rounded-xl border border-slate-200 focus:border-[#FF0080] outline-none text-xs sm:text-sm font-bold text-slate-900 bg-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Costo Unit. (ARS)
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-3 top-2 text-slate-400 font-bold text-xs">
+                            $
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={item.unitCost}
+                            onChange={(e) =>
+                              handleItemUnitCostChange(
+                                item.id,
+                                Number(e.target.value)
+                              )
+                            }
+                            className="w-full pl-6 pr-2.5 py-2 rounded-xl border border-slate-200 focus:border-sky-500 outline-none text-xs sm:text-sm font-semibold text-slate-700 bg-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-4">
+                        <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                          Diseño / Variante (opc.)
+                        </label>
+                        <input
+                          type="text"
+                          list={variantListId}
+                          placeholder="Ej: Stitch, Polaroid..."
+                          value={item.variant}
+                          onChange={(e) =>
+                            handleItemVariantChange(item.id, e.target.value)
+                          }
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white"
+                        />
+                        {itemProd && itemProd.variants.length > 0 && (
+                          <datalist id={variantListId}>
+                            {itemProd.variants.map((v) => (
+                              <option key={v} value={v} />
+                            ))}
+                          </datalist>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
+
+            <button
+              type="button"
+              onClick={handleAddItem}
+              className="w-full py-2.5 px-4 rounded-2xl border-2 border-dashed border-pink-300 bg-pink-50/50 hover:bg-pink-50 text-[#FF0080] font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              Agregar otro producto distinto al pedido (combinar modelos)
+            </button>
           </div>
 
-          {/* PASO 3: Modalidad de Venta (Minorista / Mayorista con o sin presentación) y Precio */}
-          <div className="p-3.5 rounded-2xl bg-[#FDF8F3] border border-amber-200/80 space-y-3">
+          {/* PASO 3: Modalidad de Venta (Minorista / Mayorista con o sin presentación) */}
+          <div className="p-3.5 rounded-2xl bg-[#FDF8F3] border border-amber-200/80 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
-                3. Modalidad y Precio Unitario
+                2. Modalidad de Venta
               </span>
-              {selectedProduct &&
-                !selectedProduct.isCustomPrice &&
-                selectedProduct.bulkPrice !== null && (
-                  <div className="flex items-center gap-1.5 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => setUnitPrice(selectedProduct.unitPrice)}
-                      className={`px-2 py-0.5 rounded-lg font-bold border ${
-                        unitPrice === selectedProduct.unitPrice
-                          ? 'bg-[#FF0080] text-white border-[#FF0080]'
-                          : 'bg-white text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      Unit: {formatARS(selectedProduct.unitPrice)}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUnitPrice(selectedProduct.bulkPrice!)}
-                      className={`px-2 py-0.5 rounded-lg font-bold border ${
-                        unitPrice === selectedProduct.bulkPrice
-                          ? 'bg-[#00A8E8] text-white border-[#00A8E8]'
-                          : 'bg-white text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      Mayor ({selectedProduct.bulkMinQty}+ u.):{' '}
-                      {formatARS(selectedProduct.bulkPrice)}
-                    </button>
-                  </div>
-                )}
+              <span className="text-[11px] text-slate-500 font-semibold">
+                {totalQuantity >= 2
+                  ? 'Promo 2+ u. activa según el precio de cada modelo'
+                  : '1 unidad: precio minorista'}
+              </span>
             </div>
 
             {/* Botones táctiles de Modalidad */}
@@ -645,44 +1042,6 @@ export const SaleModal: React.FC<SaleModalProps> = ({
                 );
               })}
             </div>
-
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Precio Unitario Venta (ARS) *
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-slate-400 font-bold text-sm">
-                    $
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={unitPrice}
-                    onChange={(e) => setUnitPrice(Number(e.target.value))}
-                    className="w-full pl-7 pr-3 py-2.5 rounded-xl border-2 border-slate-200 focus:border-[#FF0080] outline-none text-sm font-bold text-slate-900 bg-white"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Costo Compra Producto (ARS)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-slate-400 font-bold text-sm">
-                    $
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={unitCost}
-                    onChange={(e) => setUnitCost(Number(e.target.value))}
-                    className="w-full pl-7 pr-3 py-2.5 rounded-xl border border-slate-200 focus:border-sky-500 outline-none text-sm font-semibold text-slate-700 bg-white"
-                  />
-                </div>
-              </div>
-            </div>
           </div>
 
           {/* PASO 4: Selección de Presentación (Packaging) */}
@@ -690,7 +1049,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
             <div className="flex items-center justify-between">
               <span className="text-xs font-extrabold uppercase tracking-wider text-sky-950 flex items-center gap-1.5">
                 <Box className="w-4 h-4 text-[#00A8E8]" />
-                4. Presentación (Packaging)
+                3. Presentación (Packaging)
               </span>
               <span className="text-xs font-bold text-sky-900">
                 Costo pkg: {formatARS(unitPackagingCost)} c/u (Total:{' '}
@@ -798,11 +1157,11 @@ export const SaleModal: React.FC<SaleModalProps> = ({
             )}
           </div>
 
-          {/* PASO 5 y 6: Método de Pago y Estado del Pago con botones táctiles rápidos */}
+          {/* PASO 4 y 5: Método de Pago y Estado del Pago con botones táctiles rápidos */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600 mb-1.5">
-                5. Método de Pago
+                4. Método de Pago
               </label>
               <div className="grid grid-cols-2 gap-1.5">
                 {settings.paymentMethods.slice(0, 4).map((pm) => (
@@ -824,7 +1183,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
 
             <div>
               <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600 mb-1.5">
-                6. Estado del Cobro
+                5. Estado del Cobro
               </label>
               <div className="grid grid-cols-3 gap-1.5">
                 {(['Pagado', 'Seña', 'Pendiente'] as const).map((st) => (
@@ -890,7 +1249,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
 
           {/* Detalles Adicionales Opcionales (siempre visibles) */}
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
                   Fecha de Venta
@@ -944,27 +1303,6 @@ export const SaleModal: React.FC<SaleModalProps> = ({
                   onChange={(e) => setNewClientPhone(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-emerald-200 focus:border-emerald-500 outline-none text-xs bg-white"
                 />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                  Variante / Modelo / Frase
-                </label>
-                <input
-                  type="text"
-                  list="product-variants-list"
-                  placeholder="Ej: Stitch, Polaroid..."
-                  value={variant}
-                  onChange={(e) => setVariant(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
-                />
-                {selectedProduct && selectedProduct.variants.length > 0 && (
-                  <datalist id="product-variants-list">
-                    {selectedProduct.variants.map((v) => (
-                      <option key={v} value={v} />
-                    ))}
-                  </datalist>
-                )}
               </div>
             </div>
 
@@ -1099,7 +1437,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
 
               <div>
                 <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">
-                  Costo Total ({quantity} u.)
+                  Costo Total ({totalQuantity} u.)
                 </span>
                 <span className="text-base sm:text-lg font-display font-bold text-amber-300">
                   {formatARS(totalCost)}
@@ -1146,7 +1484,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
               className="flex-1 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-[#FF0080] to-[#FF3399] hover:from-[#E60073] hover:to-[#FF0080] text-white font-display font-bold text-base shadow-muggy flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
             >
               <Check className="w-5 h-5" />
-              {editingSale ? 'Guardar Cambios' : '7. Guardar Venta'}
+              {editingSale ? 'Guardar Cambios' : 'Guardar Venta'}
             </button>
           </div>
         </form>

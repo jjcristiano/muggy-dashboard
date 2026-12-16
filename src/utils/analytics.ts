@@ -1,4 +1,4 @@
-import { Sale } from '../types';
+import { Sale, SaleItem } from '../types';
 import {
   addDaysStr,
   calcGrowthPercentage,
@@ -6,6 +6,27 @@ import {
   parseDateStr,
   toDateStr,
 } from './formatters';
+
+/**
+ * Devuelve la lista normalizada de ítems de una venta (compatible con ventas anteriores de 1 solo producto).
+ */
+export function getSaleItems(sale: Sale): SaleItem[] {
+  if (sale.items && sale.items.length > 0) {
+    return sale.items;
+  }
+  return [
+    {
+      id: `${sale.id}-item-0`,
+      productId: sale.productId,
+      productName: sale.productName,
+      category: sale.category,
+      variant: sale.variant || '',
+      quantity: Number(sale.quantity) || 1,
+      unitPrice: Number(sale.unitPrice) || 0,
+      unitCost: Number(sale.unitCost) || 0,
+    },
+  ];
+}
 
 export interface PeriodStats {
   revenue: number;
@@ -36,8 +57,13 @@ export function computeStatsForSales(sales: Sale[]): PeriodStats {
 
   for (const s of sales) {
     const rev = Number(s.totalRevenue) || 0;
+    const items = getSaleItems(s);
+    const totalSaleUnits =
+      s.items && s.items.length > 0
+        ? items.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0)
+        : Number(s.quantity) || 0;
     revenue += rev;
-    unitsSold += Number(s.quantity) || 0;
+    unitsSold += totalSaleUnits;
     pendingBalance += Number(s.pendingBalance) || 0;
 
     // Respetar el snapshot histórico guardado en la venta (o calcular si es registro anterior)
@@ -45,15 +71,19 @@ export function computeStatsForSales(sales: Sale[]): PeriodStats {
       (acc, a) => acc + (Number(a.quantity) || 0) * (Number(a.unitCost) || 0),
       0
     );
+    const itemsCost = items.reduce(
+      (acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitCost) || 0),
+      0
+    );
     const saleProdCost =
       s.totalProductCost !== undefined
         ? s.totalProductCost
-        : (Number(s.quantity) || 0) * (Number(s.unitCost) || 0) + addonsCost;
+        : itemsCost + addonsCost;
 
     const salePkgCost =
       s.totalPackagingCost !== undefined
         ? s.totalPackagingCost
-        : (Number(s.quantity) || 0) * (Number(s.unitPackagingCost) || 0);
+        : totalSaleUnits * (Number(s.unitPackagingCost) || 0);
 
     const saleOtherCost = Number(s.otherCosts) || 0;
 
@@ -219,24 +249,45 @@ export function getTopProducts(sales: Sale[]): ProductRankingItem[] {
   const map = new Map<string, ProductRankingItem>();
 
   for (const s of sales) {
-    const key = s.productId || s.productName;
-    const existing = map.get(key);
+    const items = getSaleItems(s);
     const saleProfit = s.netProfit !== undefined ? s.netProfit : s.grossProfit;
-    if (existing) {
-      existing.unitsSold += s.quantity;
-      existing.ordersCount += 1;
-      existing.totalRevenue += s.totalRevenue;
-      existing.totalProfit += saleProfit;
-    } else {
-      map.set(key, {
-        productId: s.productId,
-        productName: s.productName,
-        category: s.category,
-        unitsSold: s.quantity,
-        ordersCount: 1,
-        totalRevenue: s.totalRevenue,
-        totalProfit: saleProfit,
-      });
+    const grossItemsRev = items.reduce(
+      (acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0),
+      0
+    );
+    const seenKeysInSale = new Set<string>();
+
+    for (const it of items) {
+      const key = it.productId || it.productName;
+      const qty = Number(it.quantity) || 0;
+      const share =
+        items.length === 1
+          ? 1
+          : grossItemsRev > 0
+          ? (qty * (Number(it.unitPrice) || 0)) / grossItemsRev
+          : 1 / items.length;
+      const itemRev = Math.round((Number(s.totalRevenue) || 0) * share);
+      const itemProfit = Math.round((Number(saleProfit) || 0) * share);
+      const orderInc = seenKeysInSale.has(key) ? 0 : 1;
+      seenKeysInSale.add(key);
+
+      const existing = map.get(key);
+      if (existing) {
+        existing.unitsSold += qty;
+        existing.ordersCount += orderInc;
+        existing.totalRevenue += itemRev;
+        existing.totalProfit += itemProfit;
+      } else {
+        map.set(key, {
+          productId: it.productId,
+          productName: it.productName,
+          category: it.category,
+          unitsSold: qty,
+          ordersCount: orderInc,
+          totalRevenue: itemRev,
+          totalProfit: itemProfit,
+        });
+      }
     }
   }
 
