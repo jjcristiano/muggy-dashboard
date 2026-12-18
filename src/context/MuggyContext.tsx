@@ -16,6 +16,7 @@ import {
   PackagingComponent,
   Product,
   Sale,
+  ShippingCarrier,
 } from '../types';
 import {
   generateDemoData,
@@ -104,6 +105,14 @@ interface MuggyContextType extends PersistedState {
   updateSale: (id: string, saleData: Omit<Sale, 'id' | 'createdAt'>) => void;
   deleteSale: (id: string) => void;
   updateOrderStatus: (id: string, orderStatus: string) => void;
+  updateShippingDetails: (
+    id: string,
+    shipping: {
+      orderStatus?: string;
+      shippingCarrier?: ShippingCarrier;
+      trackingNumber?: string;
+    }
+  ) => void;
   updatePaymentStatus: (
     id: string,
     paymentStatus: Sale['paymentStatus'],
@@ -738,6 +747,42 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
     setState((prev) => ({
       ...prev,
       sales: prev.sales.map((s) => (s.id === id ? { ...s, orderStatus } : s)),
+    }));
+    if (supabase && user) {
+      const row = mapSaleRow(updatedSale, user.id);
+      runCloudOp(() => supabase.from('muggy_sales').upsert(row));
+    }
+  };
+
+  const updateShippingDetails = (
+    id: string,
+    shipping: {
+      orderStatus?: string;
+      shippingCarrier?: ShippingCarrier;
+      trackingNumber?: string;
+    }
+  ) => {
+    const existing = stateRef.current.sales.find((s) => s.id === id);
+    if (!existing) return;
+    const updatedSale: Sale = {
+      ...existing,
+      ...(shipping.orderStatus !== undefined
+        ? { orderStatus: shipping.orderStatus }
+        : {}),
+      ...(shipping.shippingCarrier !== undefined
+        ? { shippingCarrier: shipping.shippingCarrier }
+        : {}),
+      ...(shipping.trackingNumber !== undefined
+        ? { trackingNumber: shipping.trackingNumber }
+        : {}),
+    };
+    stateRef.current = {
+      ...stateRef.current,
+      sales: stateRef.current.sales.map((s) => (s.id === id ? updatedSale : s)),
+    };
+    setState((prev) => ({
+      ...prev,
+      sales: prev.sales.map((s) => (s.id === id ? updatedSale : s)),
     }));
     if (supabase && user) {
       const row = mapSaleRow(updatedSale, user.id);
@@ -1429,6 +1474,7 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
         updateSale,
         deleteSale,
         updateOrderStatus,
+        updateShippingDetails,
         updatePaymentStatus,
         addProduct,
         updateProduct,

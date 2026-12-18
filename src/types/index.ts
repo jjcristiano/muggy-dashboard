@@ -93,6 +93,8 @@ export type OrderStatus =
   | 'Cancelado'
   | string;
 
+export type ShippingCarrier = 'Correo Argentino' | 'Andreani';
+
 export type SaleChannel = 'Instagram' | 'WhatsApp' | 'Recomendación' | 'Venta directa' | 'Otro' | string;
 
 export interface Sale {
@@ -130,6 +132,8 @@ export interface Sale {
   depositAmount: number; // Monto abonado / seña (si Pagado = totalRevenue, si Pendiente = 0, si Seña = parcial)
   pendingBalance: number; // Saldo pendiente de cobro = totalRevenue - depositAmount
   orderStatus: OrderStatus;
+  shippingCarrier?: ShippingCarrier;
+  trackingNumber?: string;
   saleChannel: SaleChannel;
   notes: string;
   isDefective?: boolean;

@@ -36,7 +36,7 @@ export const INITIAL_SETTINGS: AppSettings = {
     'Entregado',
     'Cancelado',
   ],
-  saleChannels: ['Instagram', 'WhatsApp', 'Recomendación', 'Venta directa', 'Otro'],
+  saleChannels: ['WhatsApp', 'Instagram', 'Recomendación', 'Venta directa', 'Otro'],
   includeCancelledInStats: false,
   defaultAnticipationAlertDays: 30,
   pickupReadyMessageTemplate: DEFAULT_PICKUP_MESSAGE_TEMPLATE,

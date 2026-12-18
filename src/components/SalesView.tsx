@@ -20,6 +20,11 @@ import {
   isDefectiveSale,
 } from '../utils/analytics';
 import { formatARS, formatShortDate } from '../utils/formatters';
+import { DEFAULT_SHIPPING_CARRIER } from '../utils/shipping';
+import {
+  ShippingTrackingBadge,
+  ShippingTrackingModal,
+} from './ShippingTrackingControl';
 import { OrderStatusBadge, PaymentStatusBadge } from './StatusBadge';
 import { WhatsAppPickupButton } from './WhatsAppPickupButton';
 
@@ -40,6 +45,7 @@ export const SalesView: React.FC<SalesViewProps> = ({
     settings,
     deleteSale,
     updateOrderStatus,
+    updateShippingDetails,
     updatePaymentStatus,
   } = useMuggy();
 
@@ -52,6 +58,25 @@ export const SalesView: React.FC<SalesViewProps> = ({
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('ALL');
   const [packagingFilter, setPackagingFilter] = useState('ALL');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [shippingPromptSaleId, setShippingPromptSaleId] = useState<
+    string | null
+  >(null);
+
+  const shippingPromptSale = shippingPromptSaleId
+    ? visibleSales.find((s) => s.id === shippingPromptSaleId) || null
+    : null;
+
+  const handleStatusDropdownChange = (sale: Sale, nextStatus: string) => {
+    if (nextStatus === 'Enviado') {
+      updateShippingDetails(sale.id, {
+        orderStatus: 'Enviado',
+        shippingCarrier: sale.shippingCarrier || DEFAULT_SHIPPING_CARRIER,
+      });
+      setShippingPromptSaleId(sale.id);
+    } else {
+      updateOrderStatus(sale.id, nextStatus);
+    }
+  };
 
   const filteredSales = useMemo(() => {
     return visibleSales
@@ -101,12 +126,16 @@ export const SalesView: React.FC<SalesViewProps> = ({
             (s.variant || '').toLowerCase().includes(q) ||
             items.some((it) => (it.variant || '').toLowerCase().includes(q));
           const matchNotes = (s.notes || '').toLowerCase().includes(q);
+          const matchShipping =
+            (s.shippingCarrier || '').toLowerCase().includes(q) ||
+            (s.trackingNumber || '').toLowerCase().includes(q);
           const matchDefectiveKeyword = defective && 'fallada'.includes(q);
           if (
             !matchClient &&
             !matchProd &&
             !matchVar &&
             !matchNotes &&
+            !matchShipping &&
             !matchDefectiveKeyword
           )
             return false;
@@ -549,7 +578,7 @@ export const SalesView: React.FC<SalesViewProps> = ({
                       <select
                         value={sale.orderStatus}
                         onChange={(e) =>
-                          updateOrderStatus(sale.id, e.target.value)
+                          handleStatusDropdownChange(sale, e.target.value)
                         }
                         className="text-xs font-bold rounded-xl border border-slate-200 px-3 py-2 bg-slate-50 text-slate-800"
                       >
@@ -592,6 +621,14 @@ export const SalesView: React.FC<SalesViewProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  {!defective && sale.orderStatus === 'Enviado' && (
+                    <ShippingTrackingBadge
+                      sale={sale}
+                      variant="mobile"
+                      onEditTracking={(s) => setShippingPromptSaleId(s.id)}
+                    />
+                  )}
                 </div>
               );
             })}
@@ -783,7 +820,7 @@ export const SalesView: React.FC<SalesViewProps> = ({
                             <select
                               value={sale.orderStatus}
                               onChange={(e) =>
-                                updateOrderStatus(sale.id, e.target.value)
+                                handleStatusDropdownChange(sale, e.target.value)
                               }
                               aria-label={`Estado de pedido de ${sale.clientName || sale.productName}`}
                               className="w-full text-[11px] font-semibold rounded-xl border border-slate-200 hover:border-[#FF0080] focus:border-[#FF0080] outline-none px-2 py-1.5 bg-white text-slate-800 cursor-pointer"
@@ -801,6 +838,15 @@ export const SalesView: React.FC<SalesViewProps> = ({
                                   variant="table"
                                 />
                               </div>
+                            )}
+                            {sale.orderStatus === 'Enviado' && (
+                              <ShippingTrackingBadge
+                                sale={sale}
+                                variant="table"
+                                onEditTracking={(s) =>
+                                  setShippingPromptSaleId(s.id)
+                                }
+                              />
                             )}
                           </>
                         )}
@@ -857,6 +903,12 @@ export const SalesView: React.FC<SalesViewProps> = ({
           </div>
         </>
       )}
+
+      <ShippingTrackingModal
+        sale={shippingPromptSale}
+        isOpen={Boolean(shippingPromptSale)}
+        onClose={() => setShippingPromptSaleId(null)}
+      />
     </div>
   );
 };

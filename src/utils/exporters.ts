@@ -81,6 +81,12 @@ function mapSalesToRows(sales: Sale[]) {
       'Estado de Pago': defective ? 'Pérdida' : s.paymentStatus,
       'Saldo Pendiente (ARS)': defective ? 0 : s.pendingBalance,
       'Estado del Pedido': defective ? 'Fallada' : s.orderStatus,
+      'Correo / Transporte':
+        defective
+          ? '-'
+          : s.shippingCarrier ||
+            (s.orderStatus === 'Enviado' ? 'Correo Argentino' : '-'),
+      'N° Seguimiento': defective ? '' : s.trackingNumber || '',
       'Medio de Venta': defective ? '-' : s.saleChannel,
       Observaciones: s.notes || '',
     };

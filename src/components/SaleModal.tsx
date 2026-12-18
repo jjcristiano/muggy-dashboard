@@ -6,6 +6,7 @@ import {
   Candy,
   Check,
   Coins,
+  ExternalLink,
   PackageCheck,
   PackageX,
   Phone,
@@ -13,6 +14,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Truck,
   X,
 } from 'lucide-react';
 import { useMuggy } from '../context/MuggyContext';
@@ -25,9 +27,17 @@ import {
   SaleItem,
   SaleModality,
   SalePackagingItemSnapshot,
+  ShippingCarrier,
 } from '../types';
 import { getSaleItems, isDefectiveSale } from '../utils/analytics';
 import { formatARS, formatShortDate, getTodayAR } from '../utils/formatters';
+import {
+  copyTrackingToClipboard,
+  DEFAULT_SHIPPING_CARRIER,
+  getTrackingUrl,
+  normalizeShippingCarrier,
+  SHIPPING_CARRIERS,
+} from '../utils/shipping';
 
 interface SaleModalProps {
   isOpen: boolean;
@@ -78,6 +88,10 @@ export const SaleModal: React.FC<SaleModalProps> = ({
   const activeProducts = products.filter((p) => p.active && !p.isAddon);
   const addonCatalogProducts = products.filter((p) => p.active && p.isAddon);
   const activePackagingComponents = packagingComponents.filter((c) => c.active);
+  const defaultSaleChannel =
+    settings.saleChannels.find((ch) => ch.toLowerCase() === 'whatsapp') ||
+    settings.saleChannels[0] ||
+    'WhatsApp';
 
   const [entryMode, setEntryMode] = useState<'normal' | 'fallada'>(initialMode);
 
@@ -130,9 +144,13 @@ export const SaleModal: React.FC<SaleModalProps> = ({
   const [orderStatus, setOrderStatus] = useState<string>(
     settings.orderStatuses[2] || 'En producción'
   );
-  const [saleChannel, setSaleChannel] = useState<string>(
-    settings.saleChannels[0] || 'Instagram'
+  const [shippingCarrier, setShippingCarrier] = useState<ShippingCarrier>(
+    DEFAULT_SHIPPING_CARRIER
   );
+  const [trackingNumber, setTrackingNumber] = useState<string>('');
+  const [showOptionalShipping, setShowOptionalShipping] =
+    useState<boolean>(false);
+  const [saleChannel, setSaleChannel] = useState<string>(defaultSaleChannel);
   const [notes, setNotes] = useState<string>('');
   const [newClientPhone, setNewClientPhone] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -277,7 +295,12 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       setOrderStatus(
         editingIsDefective ? 'En producción' : editingSale.orderStatus
       );
-      setSaleChannel(editingSale.saleChannel);
+      setShippingCarrier(normalizeShippingCarrier(editingSale.shippingCarrier));
+      setTrackingNumber(editingSale.trackingNumber || '');
+      setShowOptionalShipping(
+        Boolean(editingSale.shippingCarrier || editingSale.trackingNumber)
+      );
+      setSaleChannel(editingSale.saleChannel || defaultSaleChannel);
       setNotes(editingSale.notes || '');
     } else {
       setEntryMode(initialMode);
@@ -318,7 +341,10 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       setPaymentStatus('Seña');
       setDepositAmount(0);
       setOrderStatus('En producción');
-      setSaleChannel('Instagram');
+      setShippingCarrier(DEFAULT_SHIPPING_CARRIER);
+      setTrackingNumber('');
+      setShowOptionalShipping(false);
+      setSaleChannel(defaultSaleChannel);
       setNotes('');
     }
   }, [isOpen, editingSale, initialMode]);
@@ -830,6 +856,13 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       depositAmount: effectiveDeposit,
       pendingBalance,
       orderStatus,
+      shippingCarrier:
+        orderStatus === 'Enviado' ||
+        showOptionalShipping ||
+        Boolean(trackingNumber.trim())
+          ? shippingCarrier
+          : undefined,
+      trackingNumber: trackingNumber.trim() || undefined,
       saleChannel,
       notes: notes.trim(),
       isDefective: false,
@@ -1734,7 +1767,13 @@ export const SaleModal: React.FC<SaleModalProps> = ({
                 </label>
                 <select
                   value={orderStatus}
-                  onChange={(e) => setOrderStatus(e.target.value)}
+                  onChange={(e) => {
+                    const nextStatus = e.target.value;
+                    setOrderStatus(nextStatus);
+                    if (nextStatus === 'Enviado' && !shippingCarrier) {
+                      setShippingCarrier(DEFAULT_SHIPPING_CARRIER);
+                    }
+                  }}
                   className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
                 >
                   {settings.orderStatuses.map((st) => (
@@ -1754,7 +1793,12 @@ export const SaleModal: React.FC<SaleModalProps> = ({
                   onChange={(e) => setSaleChannel(e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
                 >
-                  {settings.saleChannels.map((ch) => (
+                  {(settings.saleChannels.some(
+                    (ch) => ch.toLowerCase() === 'whatsapp'
+                  )
+                    ? settings.saleChannels
+                    : ['WhatsApp', ...settings.saleChannels]
+                  ).map((ch) => (
                     <option key={ch} value={ch}>
                       {ch}
                     </option>
@@ -1762,6 +1806,109 @@ export const SaleModal: React.FC<SaleModalProps> = ({
                 </select>
               </div>
             </div>
+
+            {orderStatus === 'Enviado' ||
+            showOptionalShipping ||
+            Boolean(trackingNumber.trim()) ? (
+              <div className="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-indigo-900">
+                    <Truck className="w-3.5 h-3.5 text-indigo-600" />
+                    Datos de Envío (Correo)
+                  </span>
+                  {orderStatus !== 'Enviado' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowOptionalShipping(false);
+                        setTrackingNumber('');
+                      }}
+                      className="text-[11px] font-bold text-indigo-600 hover:underline"
+                    >
+                      Ocultar envío
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                  <div className="sm:col-span-5">
+                    <label className="block text-[10px] font-bold uppercase text-indigo-800 mb-1">
+                      Correo
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {SHIPPING_CARRIERS.map((c) => {
+                        const active = shippingCarrier === c;
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setShippingCarrier(c)}
+                            className={`py-2 px-2 rounded-xl text-[11px] font-bold border transition-all ${
+                              active
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                : 'bg-white text-slate-700 border-indigo-200 hover:border-indigo-400'
+                            }`}
+                          >
+                            {c}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-7">
+                    <label className="block text-[10px] font-bold uppercase text-indigo-800 mb-1">
+                      N° de seguimiento (opcional)
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        placeholder={
+                          shippingCarrier === 'Andreani'
+                            ? 'Ej: 360003267034370 (opcional)'
+                            : 'Ej: 00009492298... (opcional)'
+                        }
+                        value={trackingNumber}
+                        onChange={(e) => setTrackingNumber(e.target.value)}
+                        className="min-w-0 flex-1 px-3 py-2 rounded-xl border border-indigo-200 focus:border-indigo-500 outline-none text-xs font-semibold bg-white"
+                      />
+                      {trackingNumber.trim() && (
+                        <a
+                          href={getTrackingUrl(
+                            shippingCarrier,
+                            trackingNumber
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() =>
+                            copyTrackingToClipboard(
+                              shippingCarrier,
+                              trackingNumber
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shrink-0 transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          Rastrear
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setShippingCarrier(DEFAULT_SHIPPING_CARRIER);
+                  setShowOptionalShipping(true);
+                }}
+                className="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-700 hover:text-indigo-900 hover:underline"
+              >
+                <Truck className="w-3.5 h-3.5" />
+                + Cargar correo y seguimiento (opcional, para envíos)
+              </button>
+            )}
 
             <div>
               <input

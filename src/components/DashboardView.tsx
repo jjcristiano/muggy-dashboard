@@ -37,6 +37,7 @@ import {
   getTodayAR,
 } from '../utils/formatters';
 import { InteractiveSalesChart } from './InteractiveSalesChart';
+import { ShippingTrackingBadge } from './ShippingTrackingControl';
 import { OrderStatusBadge, PaymentStatusBadge } from './StatusBadge';
 import { WhatsAppPickupButton } from './WhatsAppPickupButton';
 
@@ -938,6 +939,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                 variant="iconOnly"
                               />
                             )}
+                          {!defective && sale.orderStatus === 'Enviado' && (
+                            <ShippingTrackingBadge
+                              sale={sale}
+                              variant="compact"
+                            />
+                          )}
                         </div>
                       </div>
                       <div className="font-bold text-slate-900 text-sm">
@@ -1090,6 +1097,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                     variant="iconOnly"
                                   />
                                 )}
+                              {!defective && sale.orderStatus === 'Enviado' && (
+                                <ShippingTrackingBadge
+                                  sale={sale}
+                                  variant="compact"
+                                />
+                              )}
                             </div>
                           </td>
                         </tr>
