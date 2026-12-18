@@ -132,6 +132,7 @@ export interface Sale {
   orderStatus: OrderStatus;
   saleChannel: SaleChannel;
   notes: string;
+  isDefective?: boolean;
   isDemo?: boolean;
 }
 

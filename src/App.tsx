@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
   CalendarHeart,
   Cloud,
@@ -73,6 +74,9 @@ const MainShell: React.FC = () => {
 
   // Estado del Modal de Nueva / Editar Venta
   const [saleModalOpen, setSaleModalOpen] = useState(false);
+  const [saleModalInitialMode, setSaleModalInitialMode] = useState<
+    'normal' | 'fallada'
+  >('normal');
   const [editingSale, setEditingSale] = useState<Sale | null>(null);
 
   // Soporte PWA: evento de instalación nativa
@@ -119,11 +123,19 @@ const MainShell: React.FC = () => {
 
   const handleOpenNewSale = () => {
     setEditingSale(null);
+    setSaleModalInitialMode('normal');
+    setSaleModalOpen(true);
+  };
+
+  const handleOpenNewDefective = () => {
+    setEditingSale(null);
+    setSaleModalInitialMode('fallada');
     setSaleModalOpen(true);
   };
 
   const handleOpenEditSale = (sale: Sale) => {
     setEditingSale(sale);
+    setSaleModalInitialMode('normal');
     setSaleModalOpen(true);
   };
 
@@ -254,18 +266,32 @@ const MainShell: React.FC = () => {
             </span>
           </div>
 
-          {/* Botón Rápido Principal */}
-          <button
-            type="button"
-            onClick={() => {
-              handleOpenNewSale();
-              setMobileMenuOpen(false);
-            }}
-            className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#FF0080] to-[#FF3399] hover:from-[#E60073] hover:to-[#FF0080] text-white font-display font-bold text-sm shadow-muggy hover:shadow-muggy-hover flex items-center justify-center gap-2 transition-all"
-          >
-            <PlusCircle className="w-5 h-5" />
-            Nueva Venta Rápida
-          </button>
+          {/* Botones Rápidos Principales */}
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                handleOpenNewSale();
+                setMobileMenuOpen(false);
+              }}
+              className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#FF0080] to-[#FF3399] hover:from-[#E60073] hover:to-[#FF0080] text-white font-display font-bold text-sm shadow-muggy hover:shadow-muggy-hover flex items-center justify-center gap-2 transition-all"
+            >
+              <PlusCircle className="w-5 h-5" />
+              Nueva Venta Rápida
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                handleOpenNewDefective();
+                setMobileMenuOpen(false);
+              }}
+              className="w-full py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              Registrar Taza Fallada
+            </button>
+          </div>
 
           {/* Navegación por las 8 Secciones */}
           <nav className="space-y-1">
@@ -410,6 +436,7 @@ const MainShell: React.FC = () => {
         {activeSection === 'dashboard' && (
           <DashboardView
             onNewSale={handleOpenNewSale}
+            onNewDefective={handleOpenNewDefective}
             onEditSale={handleOpenEditSale}
             onNavigate={setActiveSection}
           />
@@ -417,6 +444,7 @@ const MainShell: React.FC = () => {
         {activeSection === 'ventas' && (
           <SalesView
             onNewSale={handleOpenNewSale}
+            onNewDefective={handleOpenNewDefective}
             onEditSale={handleOpenEditSale}
           />
         )}
@@ -579,6 +607,7 @@ const MainShell: React.FC = () => {
         isOpen={saleModalOpen}
         onClose={() => setSaleModalOpen(false)}
         editingSale={editingSale}
+        initialMode={saleModalInitialMode}
       />
     </div>
   );

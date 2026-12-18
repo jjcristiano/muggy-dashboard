@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Box,
   Candy,
   Check,
@@ -25,13 +26,14 @@ import {
   SaleModality,
   SalePackagingItemSnapshot,
 } from '../types';
-import { getSaleItems } from '../utils/analytics';
-import { formatARS, getTodayAR } from '../utils/formatters';
+import { getSaleItems, isDefectiveSale } from '../utils/analytics';
+import { formatARS, formatShortDate, getTodayAR } from '../utils/formatters';
 
 interface SaleModalProps {
   isOpen: boolean;
   onClose: () => void;
   editingSale?: Sale | null;
+  initialMode?: 'normal' | 'fallada';
 }
 
 interface ModalSaleItem {
@@ -59,6 +61,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
   isOpen,
   onClose,
   editingSale,
+  initialMode = 'normal',
 }) => {
   const {
     products,
@@ -75,6 +78,20 @@ export const SaleModal: React.FC<SaleModalProps> = ({
   const activeProducts = products.filter((p) => p.active && !p.isAddon);
   const addonCatalogProducts = products.filter((p) => p.active && p.isAddon);
   const activePackagingComponents = packagingComponents.filter((c) => c.active);
+
+  const [entryMode, setEntryMode] = useState<'normal' | 'fallada'>(initialMode);
+
+  // Modo Taza Fallada (1 producto + 1 observación, pérdida = solo costo del producto)
+  const [defectiveProductId, setDefectiveProductId] = useState<string>(
+    activeProducts[0]?.id || ''
+  );
+  const [defectiveQty, setDefectiveQty] = useState<number>(1);
+  const [defectiveUnitCost, setDefectiveUnitCost] = useState<number>(
+    activeProducts[0]?.unitCost || 0
+  );
+  const [defectiveObservation, setDefectiveObservation] = useState<string>('');
+  const [defectiveDate, setDefectiveDate] = useState<string>(getTodayAR());
+  const [showDefectiveExtra, setShowDefectiveExtra] = useState<boolean>(false);
 
   // Pasos rápidos Mobile-First: Lista de productos combinables en el mismo pedido
   const [items, setItems] = useState<ModalSaleItem[]>(() => {
@@ -169,8 +186,31 @@ export const SaleModal: React.FC<SaleModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg(null);
+    const firstProd = activeProducts[0];
 
     if (editingSale) {
+      const editingIsDefective = isDefectiveSale(editingSale);
+      setEntryMode(editingIsDefective ? 'fallada' : 'normal');
+
+      if (editingIsDefective) {
+        const firstItem = getSaleItems(editingSale)[0];
+        setDefectiveProductId(firstItem?.productId || firstProd?.id || '');
+        setDefectiveQty(Math.max(1, Number(firstItem?.quantity ?? editingSale.quantity) || 1));
+        setDefectiveUnitCost(
+          Number(firstItem?.unitCost ?? editingSale.unitCost) || 0
+        );
+        setDefectiveObservation(editingSale.notes || '');
+        setDefectiveDate(editingSale.date || getTodayAR());
+        setShowDefectiveExtra(false);
+      } else {
+        setDefectiveProductId(firstProd?.id || '');
+        setDefectiveQty(1);
+        setDefectiveUnitCost(firstProd?.unitCost || 0);
+        setDefectiveObservation('');
+        setDefectiveDate(getTodayAR());
+        setShowDefectiveExtra(false);
+      }
+
       setDate(editingSale.date);
       const matchedClient = visibleClients.find(
         (c) =>
@@ -234,11 +274,20 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       setPaymentMethod(editingSale.paymentMethod);
       setPaymentStatus(editingSale.paymentStatus);
       setDepositAmount(editingSale.depositAmount);
-      setOrderStatus(editingSale.orderStatus);
+      setOrderStatus(
+        editingIsDefective ? 'En producción' : editingSale.orderStatus
+      );
       setSaleChannel(editingSale.saleChannel);
       setNotes(editingSale.notes || '');
     } else {
-      const firstProd = activeProducts[0];
+      setEntryMode(initialMode);
+      setDefectiveProductId(firstProd?.id || '');
+      setDefectiveQty(1);
+      setDefectiveUnitCost(firstProd?.unitCost || 0);
+      setDefectiveObservation('');
+      setDefectiveDate(getTodayAR());
+      setShowDefectiveExtra(false);
+
       setDate(getTodayAR());
       setClientId('');
       setClientName('');
@@ -272,7 +321,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       setSaleChannel('Instagram');
       setNotes('');
     }
-  }, [isOpen, editingSale]);
+  }, [isOpen, editingSale, initialMode]);
 
   const totalQuantity = items.reduce(
     (sum, it) => sum + (Number(it.quantity) || 0),
@@ -563,10 +612,93 @@ export const SaleModal: React.FC<SaleModalProps> = ({
 
   const pendingBalance = Math.max(0, totalRevenue - effectiveDeposit);
 
+  const defectiveSelectableProducts = products.filter(
+    (p) => !p.isAddon && (p.active || p.id === defectiveProductId)
+  );
+  const selectedDefectiveProd = products.find(
+    (p) => p.id === defectiveProductId
+  );
+  const defectiveTotalLoss =
+    Math.max(1, Number(defectiveQty) || 1) *
+    Math.max(0, Number(defectiveUnitCost) || 0);
+
+  const handleDefectiveProductChange = (nextProdId: string) => {
+    setDefectiveProductId(nextProdId);
+    const prod = products.find((p) => p.id === nextProdId);
+    setDefectiveUnitCost(prod ? Number(prod.unitCost) || 0 : 0);
+  };
+
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (entryMode === 'fallada') {
+      const prod = products.find((p) => p.id === defectiveProductId);
+      if (!prod) {
+        setErrorMsg('Por favor seleccioná un producto válido del catálogo.');
+        return;
+      }
+      const qty = Math.max(1, Number(defectiveQty) || 1);
+      const unitCostVal = Math.max(0, Number(defectiveUnitCost) || 0);
+      const totalLoss = qty * unitCostVal;
+      const builtItem: SaleItem = {
+        id: editingSale?.items?.[0]?.id || createEmptyItemId(),
+        productId: prod.id,
+        productName: prod.name,
+        category: prod.category,
+        variant: '',
+        quantity: qty,
+        unitPrice: 0,
+        unitCost: unitCostVal,
+      };
+
+      const defectivePayload: Omit<Sale, 'id' | 'createdAt'> = {
+        date: defectiveDate || getTodayAR(),
+        clientId: undefined,
+        clientName: '',
+        items: [builtItem],
+        productId: prod.id,
+        productName: prod.name,
+        category: prod.category,
+        variant: '',
+        quantity: qty,
+        saleModality: 'Venta personalizada',
+        packagingMode: 'sin_presentacion',
+        packagingItemsSnapshot: [],
+        unitPackagingCost: 0,
+        totalPackagingCost: 0,
+        unitPrice: 0,
+        discount: 0,
+        unitCost: unitCostVal,
+        totalProductCost: totalLoss,
+        unitTotalCost: unitCostVal,
+        addons: [],
+        otherCosts: 0,
+        totalRevenue: 0,
+        totalCost: totalLoss,
+        grossProfit: -totalLoss,
+        netProfit: -totalLoss,
+        paymentMethod: 'Efectivo',
+        paymentStatus: 'Pagado',
+        depositAmount: 0,
+        pendingBalance: 0,
+        orderStatus: 'Fallada',
+        saleChannel: 'Venta directa',
+        notes: defectiveObservation.trim(),
+        isDefective: true,
+        isDemo: editingSale?.isDemo || false,
+      };
+
+      if (editingSale) {
+        updateSale(editingSale.id, defectivePayload);
+      } else {
+        addSale(defectivePayload);
+      }
+      onClose();
+      return;
+    }
+
     if (items.length === 0) {
       setErrorMsg('Por favor agregá al menos un producto.');
       return;
@@ -700,6 +832,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       orderStatus,
       saleChannel,
       notes: notes.trim(),
+      isDefective: false,
       isDemo: editingSale?.isDemo || false,
     };
 
@@ -715,17 +848,35 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-sm sm:p-4">
       <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-2xl w-full shadow-2xl border border-pink-100 overflow-hidden max-h-[95vh] flex flex-col">
         {/* Header Compacto Mobile-First */}
-        <div className="bg-gradient-to-r from-[#FF0080] via-[#FF4DA6] to-[#00C2FF] px-5 py-3.5 flex items-center justify-between text-white shrink-0">
+        <div
+          className={`px-5 py-3.5 flex items-center justify-between text-white shrink-0 ${
+            entryMode === 'fallada'
+              ? 'bg-gradient-to-r from-rose-600 via-rose-500 to-amber-500'
+              : 'bg-gradient-to-r from-[#FF0080] via-[#FF4DA6] to-[#00C2FF]'
+          }`}
+        >
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center">
-              <Sparkles className="w-5 h-5 text-yellow-200" />
+              {entryMode === 'fallada' ? (
+                <AlertTriangle className="w-5 h-5 text-amber-100" />
+              ) : (
+                <Sparkles className="w-5 h-5 text-yellow-200" />
+              )}
             </div>
             <div>
               <h2 className="font-display text-lg sm:text-xl font-bold leading-tight">
-                {editingSale ? 'Editar Venta' : 'Nueva Venta Rápida'}
+                {entryMode === 'fallada'
+                  ? editingSale
+                    ? 'Editar Taza Fallada'
+                    : 'Registrar Taza Fallada'
+                  : editingSale
+                  ? 'Editar Venta'
+                  : 'Nueva Venta Rápida'}
               </h2>
               <p className="text-[11px] text-white/90">
-                Completá en segundos • Costos históricos protegidos
+                {entryMode === 'fallada'
+                  ? 'Solo pérdida del producto · Sin packaging ($0)'
+                  : 'Completá en segundos • Costos históricos protegidos'}
               </p>
             </div>
           </div>
@@ -744,6 +895,41 @@ export const SaleModal: React.FC<SaleModalProps> = ({
           onSubmit={handleSubmit}
           className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1"
         >
+          {!editingSale && (
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setEntryMode('normal');
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                  entryMode === 'normal'
+                    ? 'bg-white text-[#FF0080] shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Venta Normal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setEntryMode('fallada');
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                  entryMode === 'fallada'
+                    ? 'bg-rose-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-rose-700'
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                Taza Fallada (Pérdida)
+              </button>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm flex items-center gap-2 font-semibold">
               <AlertCircle className="w-5 h-5 shrink-0 text-rose-600" />
@@ -751,7 +937,172 @@ export const SaleModal: React.FC<SaleModalProps> = ({
             </div>
           )}
 
-          {/* PASO 1 y 2: Productos y Cantidades (permite combinar modelos en la misma venta) */}
+          {entryMode === 'fallada' ? (
+            <div className="space-y-4">
+              {/* 1. Producto fallado */}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                    1. Producto fallado *
+                  </label>
+                  {selectedDefectiveProd && (
+                    <span className="text-[11px] font-bold text-rose-600">
+                      Costo unidad: {formatARS(defectiveUnitCost)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    value={defectiveProductId}
+                    onChange={(e) => handleDefectiveProductChange(e.target.value)}
+                    aria-label="Producto fallado"
+                    className="min-w-0 flex-1 px-3.5 py-3 rounded-2xl border-2 border-slate-200 focus:border-rose-500 outline-none text-sm font-bold bg-white text-slate-900"
+                  >
+                    {settings.categories.map((cat) => {
+                      const prodsInCat = defectiveSelectableProducts.filter(
+                        (p) => p.category === cat
+                      );
+                      if (prodsInCat.length === 0) return null;
+                      return (
+                        <optgroup key={cat} label={`— ${cat} —`}>
+                          {prodsInCat.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({formatARS(p.unitCost)})
+                            </option>
+                          ))}
+                        </optgroup>
+                      );
+                    })}
+                  </select>
+
+                  <div className="flex items-center h-[46px] shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setDefectiveQty((q) => Math.max(1, q - 1))}
+                      aria-label="Restar cantidad"
+                      className="w-9 h-full rounded-l-2xl bg-slate-100 active:bg-slate-200 border-2 border-r-0 border-slate-200 font-bold text-base text-slate-700 flex items-center justify-center"
+                    >
+                      −
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      value={defectiveQty}
+                      onChange={(e) =>
+                        setDefectiveQty(Math.max(1, Number(e.target.value) || 1))
+                      }
+                      aria-label="Cantidad fallada"
+                      className="w-10 h-full text-center border-y-2 border-slate-200 font-display font-bold text-sm outline-none bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setDefectiveQty((q) => q + 1)}
+                      aria-label="Sumar cantidad"
+                      className="w-9 h-full rounded-r-2xl bg-rose-50 active:bg-rose-100 border-2 border-l-0 border-rose-200 font-bold text-base text-rose-600 flex items-center justify-center"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Observación */}
+              <div>
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600 mb-1.5">
+                  2. Observación
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: Se quebró el asa, salió corrida al sublimar, manchada..."
+                  value={defectiveObservation}
+                  onChange={(e) => setDefectiveObservation(e.target.value)}
+                  className="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-rose-500 outline-none text-sm bg-white text-slate-900"
+                />
+              </div>
+
+              {/* Resumen automático ultra claro */}
+              <div className="rounded-2xl bg-rose-950 text-white p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] uppercase tracking-wider text-rose-300 font-bold block">
+                      Pérdida (solo costo producto)
+                    </span>
+                    <span className="text-xs text-rose-100/80">
+                      Sin packaging ($0) · Facturación $0 ·{' '}
+                      {formatShortDate(defectiveDate)}
+                    </span>
+                  </div>
+                  <div className="font-display text-2xl font-bold text-rose-300">
+                    -{formatARS(defectiveTotalLoss)}
+                  </div>
+                </div>
+
+                <div className="pt-1.5 border-t border-white/10 flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => setShowDefectiveExtra((v) => !v)}
+                    className="text-[11px] font-bold text-rose-200 hover:text-white underline"
+                  >
+                    {showDefectiveExtra
+                      ? 'Ocultar costo / fecha'
+                      : 'Cambiar costo o fecha'}
+                  </button>
+                </div>
+
+                {(showDefectiveExtra || defectiveUnitCost === 0) && (
+                  <div className="grid grid-cols-2 gap-2.5 pt-2">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-rose-200 mb-1">
+                        Costo Unit. (ARS)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={defectiveUnitCost}
+                        onChange={(e) =>
+                          setDefectiveUnitCost(
+                            Math.max(0, Number(e.target.value) || 0)
+                          )
+                        }
+                        className="w-full px-3 py-1.5 rounded-xl bg-white text-slate-900 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-rose-200 mb-1">
+                        Fecha
+                      </label>
+                      <input
+                        type="date"
+                        value={defectiveDate}
+                        onChange={(e) => setDefectiveDate(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-xl bg-white text-slate-900 text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-3.5 rounded-2xl border border-slate-200 text-slate-600 font-bold text-sm hover:bg-slate-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-700 hover:to-rose-600 text-white font-display font-bold text-base shadow-lg flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
+                >
+                  <Check className="w-5 h-5" />
+                  {editingSale ? 'Guardar Cambios' : 'Registrar Taza Fallada'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* PASO 1 y 2: Productos y Cantidades (permite combinar modelos en la misma venta) */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-600">
@@ -1487,6 +1838,8 @@ export const SaleModal: React.FC<SaleModalProps> = ({
               {editingSale ? 'Guardar Cambios' : 'Guardar Venta'}
             </button>
           </div>
+            </>
+          )}
         </form>
       </div>
     </div>

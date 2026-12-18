@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   Award,
@@ -26,6 +27,7 @@ import {
   getDashboardComparisons,
   getSaleItems,
   getTopProducts,
+  isDefectiveSale,
 } from '../utils/analytics';
 import { resolveEphemerides } from '../utils/ephemerides';
 import {
@@ -40,12 +42,14 @@ import { WhatsAppPickupButton } from './WhatsAppPickupButton';
 
 interface DashboardViewProps {
   onNewSale: () => void;
+  onNewDefective?: () => void;
   onEditSale: (sale: Sale) => void;
   onNavigate: (section: SectionId) => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   onNewSale,
+  onNewDefective,
   onEditSale,
   onNavigate,
 }) => {
@@ -176,15 +180,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               onClick={onNewSale}
               className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-gradient-to-r from-[#FF0080] to-[#FF3399] hover:from-[#E60073] hover:to-[#FF0080] text-white font-display font-bold text-sm shadow-muggy active:scale-[0.98] transition-all"
             >
               <PlusCircle className="w-5 h-5" />
               Nueva Venta
             </button>
+            {onNewDefective && (
+              <button
+                type="button"
+                onClick={onNewDefective}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-3.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs sm:text-sm transition-colors shadow-sm"
+              >
+                <AlertTriangle className="w-4 h-4 text-rose-600" />
+                <span>Taza Fallada</span>
+              </button>
+            )}
             <button
+              type="button"
               onClick={() => onNavigate('calendario')}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 py-3.5 rounded-2xl bg-white hover:bg-sky-50 text-slate-700 border border-sky-200 font-bold text-xs sm:text-sm transition-colors shadow-sm"
             >
@@ -222,7 +238,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {formatARS(comp.today.current.revenue)}
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between text-[11px] gap-0.5">
-            <span className="text-emerald-700 font-bold">
+            <span
+              className={`font-bold ${
+                comp.today.current.profit < 0
+                  ? 'text-rose-600'
+                  : 'text-emerald-700'
+              }`}
+            >
               Neta: {formatARS(comp.today.current.profit)}
             </span>
             <span className="text-slate-400">
@@ -256,7 +278,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {formatARS(comp.week.current.revenue)}
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between text-[11px] gap-0.5">
-            <span className="text-emerald-700 font-bold">
+            <span
+              className={`font-bold ${
+                comp.week.current.profit < 0
+                  ? 'text-rose-600'
+                  : 'text-emerald-700'
+              }`}
+            >
               Neta: {formatARS(comp.week.current.profit)}
             </span>
             <span className="text-slate-400">
@@ -290,7 +318,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {formatARS(comp.month.current.revenue)}
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between text-[11px] gap-0.5">
-            <span className="text-emerald-700 font-bold">
+            <span
+              className={`font-bold ${
+                comp.month.current.profit < 0
+                  ? 'text-rose-600'
+                  : 'text-emerald-700'
+              }`}
+            >
               Neta: {formatARS(comp.month.current.profit)}
             </span>
             <span className="text-slate-400">
@@ -324,7 +358,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {formatARS(comp.year.current.revenue)}
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between text-[11px] gap-0.5">
-            <span className="text-emerald-700 font-bold">
+            <span
+              className={`font-bold ${
+                comp.year.current.profit < 0
+                  ? 'text-rose-600'
+                  : 'text-emerald-700'
+              }`}
+            >
               Neta: {formatARS(comp.year.current.profit)}
             </span>
             <span className="text-slate-400">
@@ -400,6 +440,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[11px] font-bold text-amber-700">
               {activeProfitabilityStats.productCostPct}% de la venta
             </span>
+            {activeProfitabilityStats.defectiveUnits > 0 && (
+              <span className="text-[10px] font-bold text-rose-700 block mt-0.5">
+                Incl. {activeProfitabilityStats.defectiveUnits} fallada(s): -
+                {formatARS(activeProfitabilityStats.defectiveCost)}
+              </span>
+            )}
           </div>
 
           <div className="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-200/80">
@@ -430,7 +476,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-[10px] font-extrabold uppercase text-[#FF0080] block">
               Ganancia Bruta
             </span>
-            <span className="font-display text-lg sm:text-xl font-bold text-slate-900 mt-0.5 block">
+            <span
+              className={`font-display text-lg sm:text-xl font-bold mt-0.5 block ${
+                activeProfitabilityStats.grossProfit < 0
+                  ? 'text-rose-700'
+                  : 'text-slate-900'
+              }`}
+            >
               {formatARS(activeProfitabilityStats.grossProfit)}
             </span>
             <span className="text-[11px] text-slate-500">
@@ -438,14 +490,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-300/80">
-            <span className="text-[10px] font-extrabold uppercase text-emerald-800 flex items-center gap-1">
+          <div
+            className={`p-3.5 rounded-2xl border-2 ${
+              activeProfitabilityStats.profit < 0
+                ? 'bg-rose-50 border-rose-300/80'
+                : 'bg-emerald-50 border-emerald-300/80'
+            }`}
+          >
+            <span
+              className={`text-[10px] font-extrabold uppercase flex items-center gap-1 ${
+                activeProfitabilityStats.profit < 0
+                  ? 'text-rose-800'
+                  : 'text-emerald-800'
+              }`}
+            >
               <Coins className="w-3 h-3" /> Ganancia Neta
             </span>
-            <span className="font-display text-lg sm:text-xl font-bold text-emerald-700 mt-0.5 block">
+            <span
+              className={`font-display text-lg sm:text-xl font-bold mt-0.5 block ${
+                activeProfitabilityStats.profit < 0
+                  ? 'text-rose-700'
+                  : 'text-emerald-700'
+              }`}
+            >
               {formatARS(activeProfitabilityStats.profit)}
             </span>
-            <span className="text-[11px] font-extrabold text-emerald-700">
+            <span
+              className={`text-[11px] font-extrabold ${
+                activeProfitabilityStats.profit < 0
+                  ? 'text-rose-700'
+                  : 'text-emerald-700'
+              }`}
+            >
               {activeProfitabilityStats.profitPct}% libre real
             </span>
           </div>
@@ -623,23 +699,58 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="text-[10px] text-slate-500">
                 Ant: {activeKpiPeriod.prevStats.unitsSold} u.
               </span>
+              {activeKpiPeriod.stats.defectiveUnits > 0 && (
+                <span className="block text-[10px] font-bold text-rose-600">
+                  + {activeKpiPeriod.stats.defectiveUnits} fallada(s)
+                </span>
+              )}
             </div>
             <Package className="w-5 h-5 text-sky-600 shrink-0" />
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 flex items-center justify-between">
+          <div
+            className={`p-3.5 rounded-2xl border flex items-center justify-between ${
+              activeKpiPeriod.stats.profit < 0
+                ? 'bg-rose-50/70 border-rose-200/70'
+                : 'bg-emerald-50/70 border-emerald-200/70'
+            }`}
+          >
             <div>
-              <span className="text-[11px] font-bold text-emerald-800">
+              <span
+                className={`text-[11px] font-bold ${
+                  activeKpiPeriod.stats.profit < 0
+                    ? 'text-rose-800'
+                    : 'text-emerald-800'
+                }`}
+              >
                 Ganancia Neta
               </span>
-              <div className="font-display text-xl sm:text-2xl font-bold text-emerald-700">
+              <div
+                className={`font-display text-xl sm:text-2xl font-bold ${
+                  activeKpiPeriod.stats.profit < 0
+                    ? 'text-rose-700'
+                    : 'text-emerald-700'
+                }`}
+              >
                 {formatARS(activeKpiPeriod.stats.profit)}
               </div>
-              <span className="text-[10px] text-emerald-700">
+              <span
+                className={`text-[10px] ${
+                  activeKpiPeriod.stats.profit < 0
+                    ? 'text-rose-700'
+                    : 'text-emerald-700'
+                }`}
+              >
                 {activeKpiPeriod.profitGrowth.label} vs ant.
               </span>
             </div>
-            <Coins className="w-5 h-5 text-emerald-600 shrink-0" />
+            <Coins
+              className={`w-5 h-5 shrink-0 ${
+                activeKpiPeriod.stats.profit < 0
+                  ? 'text-rose-600'
+                  : 'text-emerald-600'
+              }`}
+            />
           </div>
 
           <div className="p-3.5 rounded-2xl bg-pink-50/60 border border-pink-100 flex items-center justify-between">
@@ -788,6 +899,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {/* Vista Mobile: Tarjetas sin scroll horizontal */}
               <div className="md:hidden space-y-2.5">
                 {recentSales.map((sale) => {
+                  const defective = isDefectiveSale(sale);
                   const netP =
                     sale.netProfit !== undefined
                       ? sale.netProfit
@@ -805,34 +917,58 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div
                       key={sale.id}
                       onClick={() => onEditSale(sale)}
-                      className="p-3.5 rounded-2xl bg-slate-50/80 active:bg-pink-50/50 border border-slate-200/80 space-y-2"
+                      className={`p-3.5 rounded-2xl border space-y-2 ${
+                        defective
+                          ? 'bg-rose-50/50 active:bg-rose-100/50 border-rose-200'
+                          : 'bg-slate-50/80 active:bg-pink-50/50 border-slate-200/80'
+                      }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-slate-500">
                           {formatShortDate(sale.date)} • {sale.quantity} u.
                         </span>
                         <div className="inline-flex items-center gap-1.5">
-                          <OrderStatusBadge status={sale.orderStatus} />
-                          {sale.orderStatus === 'Listo para retirar' && (
-                            <WhatsAppPickupButton
-                              sale={sale}
-                              variant="iconOnly"
-                            />
-                          )}
+                          <OrderStatusBadge
+                            status={defective ? 'Fallada' : sale.orderStatus}
+                          />
+                          {!defective &&
+                            sale.orderStatus === 'Listo para retirar' && (
+                              <WhatsAppPickupButton
+                                sale={sale}
+                                variant="iconOnly"
+                              />
+                            )}
                         </div>
                       </div>
                       <div className="font-bold text-slate-900 text-sm">
                         {productHeadline}
                       </div>
+                      {defective && sale.notes && (
+                        <div className="text-xs text-rose-700">
+                          Obs: <strong>{sale.notes}</strong>
+                        </div>
+                      )}
                       <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60">
                         <div>
                           <span className="font-bold text-slate-900">
-                            {formatARS(sale.totalRevenue)}
+                            {formatARS(defective ? 0 : sale.totalRevenue)}
                           </span>{' '}
-                          <PaymentStatusBadge status={sale.paymentStatus} />
+                          {defective ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold border bg-rose-100 text-rose-700 border-rose-200">
+                              Sin packaging
+                            </span>
+                          ) : (
+                            <PaymentStatusBadge status={sale.paymentStatus} />
+                          )}
                         </div>
-                        <span className="font-bold text-emerald-700">
-                          Ganancia: {formatARS(netP)}
+                        <span
+                          className={`font-bold ${
+                            defective || netP < 0
+                              ? 'text-rose-700'
+                              : 'text-emerald-700'
+                          }`}
+                        >
+                          {defective ? 'Pérdida' : 'Ganancia'}: {formatARS(netP)}
                         </span>
                       </div>
                     </div>
@@ -855,6 +991,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {recentSales.map((sale) => {
+                      const defective = isDefectiveSale(sale);
                       const netP =
                         sale.netProfit !== undefined
                           ? sale.netProfit
@@ -864,7 +1001,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <tr
                           key={sale.id}
                           onClick={() => onEditSale(sale)}
-                          className="hover:bg-pink-50/40 cursor-pointer transition-colors"
+                          className={`cursor-pointer transition-colors ${
+                            defective
+                              ? 'bg-rose-50/35 hover:bg-rose-50/70'
+                              : 'hover:bg-pink-50/40'
+                          }`}
                         >
                           <td className="py-3 pr-3 whitespace-nowrap text-xs font-semibold text-slate-600">
                             {formatShortDate(sale.date)}
@@ -899,10 +1040,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               </div>
                             )}
                             <div className="text-xs text-slate-400">
-                              {sale.clientName || 'Consumidor Final'} •{' '}
-                              {sale.packagingMode === 'sin_presentacion'
-                                ? 'Sin packaging'
-                                : 'Con presentación'}
+                              {defective ? (
+                                <span className="text-rose-700 font-medium">
+                                  {sale.notes || 'Taza fallada'} • Sin packaging
+                                </span>
+                              ) : (
+                                <>
+                                  {sale.clientName || 'Consumidor Final'} •{' '}
+                                  {sale.packagingMode === 'sin_presentacion'
+                                    ? 'Sin packaging'
+                                    : 'Con presentación'}
+                                </>
+                              )}
                             </div>
                           </td>
                           <td className="py-3 px-3 text-center font-bold text-slate-700 text-xs">
@@ -910,22 +1059,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </td>
                           <td className="py-3 px-3 text-right whitespace-nowrap">
                             <div className="font-bold text-slate-900">
-                              {formatARS(sale.totalRevenue)}
+                              {formatARS(defective ? 0 : sale.totalRevenue)}
                             </div>
-                            <PaymentStatusBadge status={sale.paymentStatus} />
+                            {defective ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold border bg-rose-100 text-rose-700 border-rose-200">
+                                Pérdida
+                              </span>
+                            ) : (
+                              <PaymentStatusBadge status={sale.paymentStatus} />
+                            )}
                           </td>
-                          <td className="py-3 px-3 text-right whitespace-nowrap font-bold text-emerald-600">
+                          <td
+                            className={`py-3 px-3 text-right whitespace-nowrap font-bold ${
+                              defective || netP < 0
+                                ? 'text-rose-600'
+                                : 'text-emerald-600'
+                            }`}
+                          >
                             {formatARS(netP)}
                           </td>
                           <td className="py-3 pl-3 text-right whitespace-nowrap">
                             <div className="inline-flex items-center justify-end gap-1.5">
-                              <OrderStatusBadge status={sale.orderStatus} />
-                              {sale.orderStatus === 'Listo para retirar' && (
-                                <WhatsAppPickupButton
-                                  sale={sale}
-                                  variant="iconOnly"
-                                />
-                              )}
+                              <OrderStatusBadge
+                                status={defective ? 'Fallada' : sale.orderStatus}
+                              />
+                              {!defective &&
+                                sale.orderStatus === 'Listo para retirar' && (
+                                  <WhatsAppPickupButton
+                                    sale={sale}
+                                    variant="iconOnly"
+                                  />
+                                )}
                             </div>
                           </td>
                         </tr>

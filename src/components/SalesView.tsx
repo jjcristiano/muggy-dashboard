@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Box,
   CheckCircle,
   Edit3,
@@ -13,18 +14,24 @@ import {
 } from 'lucide-react';
 import { useMuggy } from '../context/MuggyContext';
 import { Sale } from '../types';
-import { computeStatsForSales, getSaleItems } from '../utils/analytics';
+import {
+  computeStatsForSales,
+  getSaleItems,
+  isDefectiveSale,
+} from '../utils/analytics';
 import { formatARS, formatShortDate } from '../utils/formatters';
 import { OrderStatusBadge, PaymentStatusBadge } from './StatusBadge';
 import { WhatsAppPickupButton } from './WhatsAppPickupButton';
 
 interface SalesViewProps {
   onNewSale: () => void;
+  onNewDefective?: () => void;
   onEditSale: (sale: Sale) => void;
 }
 
 export const SalesView: React.FC<SalesViewProps> = ({
   onNewSale,
+  onNewDefective,
   onEditSale,
 }) => {
   const {
@@ -50,6 +57,7 @@ export const SalesView: React.FC<SalesViewProps> = ({
     return visibleSales
       .filter((s) => {
         const items = getSaleItems(s);
+        const defective = isDefectiveSale(s);
         if (dateFrom && s.date < dateFrom) return false;
         if (dateTo && s.date > dateTo) return false;
         if (
@@ -57,23 +65,29 @@ export const SalesView: React.FC<SalesViewProps> = ({
           !items.some((it) => it.productId === productFilter)
         )
           return false;
-        if (orderStatusFilter !== 'ALL' && s.orderStatus !== orderStatusFilter)
+        if (orderStatusFilter === 'Fallada') {
+          if (!defective) return false;
+        } else if (
+          orderStatusFilter !== 'ALL' &&
+          s.orderStatus !== orderStatusFilter
+        ) {
           return false;
+        }
         if (
           paymentMethodFilter !== 'ALL' &&
-          s.paymentMethod !== paymentMethodFilter
+          (defective || s.paymentMethod !== paymentMethodFilter)
         )
           return false;
         if (
           paymentStatusFilter !== 'ALL' &&
-          s.paymentStatus !== paymentStatusFilter
+          (defective || s.paymentStatus !== paymentStatusFilter)
         )
           return false;
         if (packagingFilter !== 'ALL') {
           const mode = s.packagingMode || 'con_presentacion';
-          if (packagingFilter === 'CON_PKG' && mode === 'sin_presentacion')
+          if (packagingFilter === 'CON_PKG' && (defective || mode === 'sin_presentacion'))
             return false;
-          if (packagingFilter === 'SIN_PKG' && mode !== 'sin_presentacion')
+          if (packagingFilter === 'SIN_PKG' && !defective && mode !== 'sin_presentacion')
             return false;
         }
 
@@ -87,7 +101,14 @@ export const SalesView: React.FC<SalesViewProps> = ({
             (s.variant || '').toLowerCase().includes(q) ||
             items.some((it) => (it.variant || '').toLowerCase().includes(q));
           const matchNotes = (s.notes || '').toLowerCase().includes(q);
-          if (!matchClient && !matchProd && !matchVar && !matchNotes)
+          const matchDefectiveKeyword = defective && 'fallada'.includes(q);
+          if (
+            !matchClient &&
+            !matchProd &&
+            !matchVar &&
+            !matchNotes &&
+            !matchDefectiveKeyword
+          )
             return false;
         }
         return true;
@@ -143,13 +164,26 @@ export const SalesView: React.FC<SalesViewProps> = ({
           </p>
         </div>
 
-        <button
-          onClick={onNewSale}
-          className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-gradient-to-r from-[#FF0080] to-[#FF3399] hover:from-[#E60073] hover:to-[#FF0080] text-white font-display font-bold text-sm shadow-muggy shrink-0"
-        >
-          <PlusCircle className="w-5 h-5" />
-          Cargar Nueva Venta
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onNewDefective && (
+            <button
+              type="button"
+              onClick={onNewDefective}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-3.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-display font-bold text-sm transition-colors"
+            >
+              <AlertTriangle className="w-4 h-4" />
+              Taza Fallada
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onNewSale}
+            className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-gradient-to-r from-[#FF0080] to-[#FF3399] hover:from-[#E60073] hover:to-[#FF0080] text-white font-display font-bold text-sm shadow-muggy"
+          >
+            <PlusCircle className="w-5 h-5" />
+            Cargar Nueva Venta
+          </button>
+        </div>
       </div>
 
       {/* Tarjetas de Resumen de Ventas Filtradas */}
@@ -161,6 +195,11 @@ export const SalesView: React.FC<SalesViewProps> = ({
           <div className="font-display text-lg sm:text-xl font-bold text-slate-800 mt-0.5">
             {filteredStats.ordersCount} ({filteredStats.unitsSold} u.)
           </div>
+          {filteredStats.defectiveUnits > 0 && (
+            <span className="text-[10px] font-bold text-rose-600 block mt-0.5">
+              + {filteredStats.defectiveUnits} fallada(s)
+            </span>
+          )}
         </div>
 
         <div className="bg-white rounded-2xl p-3.5 border border-pink-100 shadow-card">
@@ -179,6 +218,11 @@ export const SalesView: React.FC<SalesViewProps> = ({
           <div className="font-display text-lg sm:text-xl font-bold text-slate-700 mt-0.5">
             {formatARS(filteredStats.productCost)}
           </div>
+          {filteredStats.defectiveCost > 0 && (
+            <span className="text-[10px] font-bold text-rose-600 block mt-0.5">
+              Falladas: {formatARS(filteredStats.defectiveCost)}
+            </span>
+          )}
         </div>
 
         <div className="bg-sky-50/70 rounded-2xl p-3.5 border border-sky-200 shadow-card">
@@ -190,11 +234,25 @@ export const SalesView: React.FC<SalesViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-emerald-50/70 rounded-2xl p-3.5 border border-emerald-200 shadow-card">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+        <div
+          className={`rounded-2xl p-3.5 border shadow-card ${
+            filteredStats.profit < 0
+              ? 'bg-rose-50/70 border-rose-200'
+              : 'bg-emerald-50/70 border-emerald-200'
+          }`}
+        >
+          <span
+            className={`text-[10px] font-bold uppercase tracking-wider ${
+              filteredStats.profit < 0 ? 'text-rose-700' : 'text-emerald-700'
+            }`}
+          >
             Ganancia Neta Real
           </span>
-          <div className="font-display text-lg sm:text-xl font-bold text-emerald-700 mt-0.5">
+          <div
+            className={`font-display text-lg sm:text-xl font-bold mt-0.5 ${
+              filteredStats.profit < 0 ? 'text-rose-700' : 'text-emerald-700'
+            }`}
+          >
             {formatARS(filteredStats.profit)}
           </div>
         </div>
@@ -280,6 +338,7 @@ export const SalesView: React.FC<SalesViewProps> = ({
                 {st}
               </option>
             ))}
+            <option value="Fallada">Taza Fallada (Pérdida)</option>
           </select>
         </div>
 
@@ -339,11 +398,14 @@ export const SalesView: React.FC<SalesViewProps> = ({
           {/* VISTA CELULAR (Tarjetas adaptadas sin desplazamiento horizontal) */}
           <div className="lg:hidden space-y-3">
             {filteredSales.map((sale) => {
+              const defective = isDefectiveSale(sale);
               const items = getSaleItems(sale);
-              const addonsCost = (sale.addons || []).reduce(
-                (acc, a) => acc + a.quantity * a.unitCost,
-                0
-              );
+              const addonsCost = defective
+                ? 0
+                : (sale.addons || []).reduce(
+                    (acc, a) => acc + a.quantity * a.unitCost,
+                    0
+                  );
               const itemsCost = items.reduce(
                 (acc, it) => acc + it.quantity * it.unitCost,
                 0
@@ -352,25 +414,35 @@ export const SalesView: React.FC<SalesViewProps> = ({
                 sale.totalProductCost !== undefined
                   ? sale.totalProductCost
                   : itemsCost + addonsCost;
-              const pkgCost =
-                sale.totalPackagingCost !== undefined
-                  ? sale.totalPackagingCost
-                  : sale.quantity * (sale.unitPackagingCost || 0);
+              const pkgCost = defective
+                ? 0
+                : sale.totalPackagingCost !== undefined
+                ? sale.totalPackagingCost
+                : sale.quantity * (sale.unitPackagingCost || 0);
               const netProfit =
                 sale.netProfit !== undefined ? sale.netProfit : sale.grossProfit;
-              const isNoPkg = sale.packagingMode === 'sin_presentacion';
+              const isNoPkg = defective || sale.packagingMode === 'sin_presentacion';
 
               return (
                 <div
                   key={sale.id}
-                  className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-card space-y-3"
+                  className={`rounded-3xl p-4 border shadow-card space-y-3 ${
+                    defective
+                      ? 'bg-rose-50/40 border-rose-200'
+                      : 'bg-white border-slate-200/80'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500">
                         <span>{formatShortDate(sale.date)}</span>
                         <span>•</span>
-                        <span>{sale.saleChannel}</span>
+                        <span>{defective ? 'Pérdida' : sale.saleChannel}</span>
+                        {defective && (
+                          <span className="px-1.5 py-0.5 text-[10px] rounded bg-rose-100 text-rose-800 font-bold">
+                            TAZA FALLADA
+                          </span>
+                        )}
                         {sale.isDemo && (
                           <span className="px-1.5 py-0.5 text-[10px] rounded bg-amber-100 text-amber-800 font-bold">
                             DEMO
@@ -404,19 +476,34 @@ export const SalesView: React.FC<SalesViewProps> = ({
                           )}
                         </>
                       )}
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        Cliente:{' '}
-                        <strong className="text-slate-700">
-                          {sale.clientName || 'Consumidor Final'}
-                        </strong>
-                      </div>
+                      {defective ? (
+                        <div className="text-xs text-rose-800 mt-0.5">
+                          Obs:{' '}
+                          <strong>
+                            {sale.notes || 'Sin observación registrada'}
+                          </strong>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          Cliente:{' '}
+                          <strong className="text-slate-700">
+                            {sale.clientName || 'Consumidor Final'}
+                          </strong>
+                        </div>
+                      )}
                     </div>
 
                     <div className="text-right">
                       <div className="font-display text-lg font-bold text-slate-900">
-                        {formatARS(sale.totalRevenue)}
+                        {formatARS(defective ? 0 : sale.totalRevenue)}
                       </div>
-                      <PaymentStatusBadge status={sale.paymentStatus} />
+                      {defective ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold border bg-rose-100 text-rose-700 border-rose-200">
+                          Pérdida
+                        </span>
+                      ) : (
+                        <PaymentStatusBadge status={sale.paymentStatus} />
+                      )}
                     </div>
                   </div>
 
@@ -437,10 +524,18 @@ export const SalesView: React.FC<SalesViewProps> = ({
                       </strong>
                     </div>
                     <div className="text-right">
-                      <span className="text-emerald-700 font-bold block">
-                        Ganancia Real
+                      <span
+                        className={`font-bold block ${
+                          defective ? 'text-rose-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {defective ? 'Pérdida' : 'Ganancia Real'}
                       </span>
-                      <strong className="text-emerald-700 text-xs">
+                      <strong
+                        className={`text-xs ${
+                          defective ? 'text-rose-700' : 'text-emerald-700'
+                        }`}
+                      >
                         {formatARS(netProfit)}
                       </strong>
                     </div>
@@ -448,25 +543,30 @@ export const SalesView: React.FC<SalesViewProps> = ({
 
                   {/* Controles rápidos de estado y cobro en la tarjeta móvil */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <select
-                      value={sale.orderStatus}
-                      onChange={(e) =>
-                        updateOrderStatus(sale.id, e.target.value)
-                      }
-                      className="text-xs font-bold rounded-xl border border-slate-200 px-3 py-2 bg-slate-50 text-slate-800"
-                    >
-                      {settings.orderStatuses.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
-                    </select>
+                    {defective ? (
+                      <OrderStatusBadge status="Fallada" />
+                    ) : (
+                      <select
+                        value={sale.orderStatus}
+                        onChange={(e) =>
+                          updateOrderStatus(sale.id, e.target.value)
+                        }
+                        className="text-xs font-bold rounded-xl border border-slate-200 px-3 py-2 bg-slate-50 text-slate-800"
+                      >
+                        {settings.orderStatuses.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    )}
 
                     <div className="flex items-center gap-1.5">
-                      {sale.orderStatus === 'Listo para retirar' && (
-                        <WhatsAppPickupButton sale={sale} variant="mobile" />
-                      )}
-                      {sale.pendingBalance > 0 && (
+                      {!defective &&
+                        sale.orderStatus === 'Listo para retirar' && (
+                          <WhatsAppPickupButton sale={sale} variant="mobile" />
+                        )}
+                      {!defective && sale.pendingBalance > 0 && (
                         <button
                           type="button"
                           onClick={() => updatePaymentStatus(sale.id, 'Pagado')}
@@ -513,11 +613,14 @@ export const SalesView: React.FC<SalesViewProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {filteredSales.map((sale) => {
+                  const defective = isDefectiveSale(sale);
                   const items = getSaleItems(sale);
-                  const addonsCost = (sale.addons || []).reduce(
-                    (acc, a) => acc + a.quantity * a.unitCost,
-                    0
-                  );
+                  const addonsCost = defective
+                    ? 0
+                    : (sale.addons || []).reduce(
+                        (acc, a) => acc + a.quantity * a.unitCost,
+                        0
+                      );
                   const itemsCost = items.reduce(
                     (acc, it) => acc + it.quantity * it.unitCost,
                     0
@@ -526,24 +629,35 @@ export const SalesView: React.FC<SalesViewProps> = ({
                     sale.totalProductCost !== undefined
                       ? sale.totalProductCost
                       : itemsCost + addonsCost;
-                  const pkgCost =
-                    sale.totalPackagingCost !== undefined
-                      ? sale.totalPackagingCost
-                      : sale.quantity * (sale.unitPackagingCost || 0);
+                  const pkgCost = defective
+                    ? 0
+                    : sale.totalPackagingCost !== undefined
+                    ? sale.totalPackagingCost
+                    : sale.quantity * (sale.unitPackagingCost || 0);
                   const netProfit =
                     sale.netProfit !== undefined
                       ? sale.netProfit
                       : sale.grossProfit;
-                  const isNoPkg = sale.packagingMode === 'sin_presentacion';
+                  const isNoPkg =
+                    defective || sale.packagingMode === 'sin_presentacion';
 
                   return (
                     <tr
                       key={sale.id}
-                      className="hover:bg-pink-50/25 transition-colors align-top"
+                      className={`transition-colors align-top ${
+                        defective
+                          ? 'bg-rose-50/35 hover:bg-rose-50/60'
+                          : 'hover:bg-pink-50/25'
+                      }`}
                     >
                       <td className="py-3 pl-4 pr-2 break-words">
                         <div className="flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-500">
                           <span>{formatShortDate(sale.date)}</span>
+                          {defective && (
+                            <span className="px-1.5 py-0.5 text-[9px] rounded bg-rose-100 text-rose-800 font-bold">
+                              FALLADA
+                            </span>
+                          )}
                           {sale.isDemo && (
                             <span className="px-1.5 py-0.5 text-[9px] rounded bg-amber-100 text-amber-800 font-bold">
                               DEMO
@@ -551,11 +665,16 @@ export const SalesView: React.FC<SalesViewProps> = ({
                           )}
                         </div>
                         <div className="font-bold text-slate-800 text-xs xl:text-sm leading-snug mt-0.5">
-                          {sale.clientName || 'Consumidor Final'}
+                          {defective
+                            ? 'Taza Fallada'
+                            : sale.clientName || 'Consumidor Final'}
                         </div>
                         <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
-                          {sale.saleChannel} ·{' '}
-                          {sale.saleModality || 'Minorista con presentación'}
+                          {defective
+                            ? 'Pérdida solo del producto'
+                            : `${sale.saleChannel} · ${
+                                sale.saleModality || 'Minorista con presentación'
+                              }`}
                         </div>
                       </td>
 
@@ -579,11 +698,16 @@ export const SalesView: React.FC<SalesViewProps> = ({
                             </div>
                           ))}
                         </div>
+                        {defective && sale.notes && (
+                          <div className="text-[11px] text-rose-800 mt-1 leading-snug">
+                            Obs: <strong>{sale.notes}</strong>
+                          </div>
+                        )}
                         <div className="mt-1">
                           {isNoPkg ? (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">
-                              <PackageX className="w-3 h-3 shrink-0" /> Sin
-                              presentación
+                              <PackageX className="w-3 h-3 shrink-0" />{' '}
+                              {defective ? 'Sin packaging ($0)' : 'Sin presentación'}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/70 text-[10px] font-bold">
@@ -596,7 +720,7 @@ export const SalesView: React.FC<SalesViewProps> = ({
 
                       <td className="py-3 px-2 text-right">
                         <div className="font-bold text-slate-900 text-xs xl:text-sm">
-                          {formatARS(sale.totalRevenue)}
+                          {formatARS(defective ? 0 : sale.totalRevenue)}
                         </div>
                         <div className="text-[10px] text-slate-500 mt-0.5 leading-tight">
                           Prod: {formatARS(prodCost)}
@@ -607,55 +731,78 @@ export const SalesView: React.FC<SalesViewProps> = ({
                       </td>
 
                       <td className="py-3 px-2 text-right">
-                        <span className="inline-block font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-xl text-[11px] xl:text-xs border border-emerald-200/60">
+                        <span
+                          className={`inline-block font-bold px-2 py-1 rounded-xl text-[11px] xl:text-xs border ${
+                            defective || netProfit < 0
+                              ? 'text-rose-700 bg-rose-50 border-rose-200/80'
+                              : 'text-emerald-700 bg-emerald-50 border-emerald-200/60'
+                          }`}
+                        >
                           {formatARS(netProfit)}
                         </span>
                       </td>
 
                       <td className="py-3 px-2">
-                        <div className="flex flex-wrap items-center gap-1">
-                          <PaymentStatusBadge status={sale.paymentStatus} />
-                          <span className="text-[10px] text-slate-500 truncate">
-                            {sale.paymentMethod}
+                        {defective ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-bold border bg-rose-100 text-rose-700 border-rose-200">
+                            Pérdida producto
                           </span>
-                        </div>
-                        {sale.pendingBalance > 0 && (
-                          <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                            <span className="text-[10px] font-bold text-rose-600">
-                              Resta {formatARS(sale.pendingBalance)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updatePaymentStatus(sale.id, 'Pagado')
-                              }
-                              className="text-[10px] inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold transition-colors"
-                            >
-                              <CheckCircle className="w-3 h-3" /> Saldar
-                            </button>
-                          </div>
+                        ) : (
+                          <>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <PaymentStatusBadge status={sale.paymentStatus} />
+                              <span className="text-[10px] text-slate-500 truncate">
+                                {sale.paymentMethod}
+                              </span>
+                            </div>
+                            {sale.pendingBalance > 0 && (
+                              <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                                <span className="text-[10px] font-bold text-rose-600">
+                                  Resta {formatARS(sale.pendingBalance)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updatePaymentStatus(sale.id, 'Pagado')
+                                  }
+                                  className="text-[10px] inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold transition-colors"
+                                >
+                                  <CheckCircle className="w-3 h-3" /> Saldar
+                                </button>
+                              </div>
+                            )}
+                          </>
                         )}
                       </td>
 
                       <td className="py-3 px-2">
-                        <select
-                          value={sale.orderStatus}
-                          onChange={(e) =>
-                            updateOrderStatus(sale.id, e.target.value)
-                          }
-                          aria-label={`Estado de pedido de ${sale.clientName || sale.productName}`}
-                          className="w-full text-[11px] font-semibold rounded-xl border border-slate-200 hover:border-[#FF0080] focus:border-[#FF0080] outline-none px-2 py-1.5 bg-white text-slate-800 cursor-pointer"
-                        >
-                          {settings.orderStatuses.map((st) => (
-                            <option key={st} value={st}>
-                              {st}
-                            </option>
-                          ))}
-                        </select>
-                        {sale.orderStatus === 'Listo para retirar' && (
-                          <div className="mt-1.5">
-                            <WhatsAppPickupButton sale={sale} variant="table" />
-                          </div>
+                        {defective ? (
+                          <OrderStatusBadge status="Fallada" />
+                        ) : (
+                          <>
+                            <select
+                              value={sale.orderStatus}
+                              onChange={(e) =>
+                                updateOrderStatus(sale.id, e.target.value)
+                              }
+                              aria-label={`Estado de pedido de ${sale.clientName || sale.productName}`}
+                              className="w-full text-[11px] font-semibold rounded-xl border border-slate-200 hover:border-[#FF0080] focus:border-[#FF0080] outline-none px-2 py-1.5 bg-white text-slate-800 cursor-pointer"
+                            >
+                              {settings.orderStatuses.map((st) => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              ))}
+                            </select>
+                            {sale.orderStatus === 'Listo para retirar' && (
+                              <div className="mt-1.5">
+                                <WhatsAppPickupButton
+                                  sale={sale}
+                                  variant="table"
+                                />
+                              </div>
+                            )}
+                          </>
                         )}
                       </td>
 

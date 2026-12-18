@@ -3,19 +3,24 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Sale } from '../types';
 import { formatARS, formatShortDate, getTodayAR } from './formatters';
-import { computeStatsForSales, getSaleItems, getTopProducts } from './analytics';
+import { computeStatsForSales, getSaleItems, getTopProducts, isDefectiveSale } from './analytics';
 
 function mapSalesToRows(sales: Sale[]) {
   return sales.map((s) => {
+    const defective = isDefectiveSale(s);
     const items = getSaleItems(s);
-    const addonsRev = (s.addons || []).reduce(
-      (a, ad) => a + ad.quantity * ad.unitPrice,
-      0
-    );
-    const addonsCost = (s.addons || []).reduce(
-      (a, ad) => a + ad.quantity * ad.unitCost,
-      0
-    );
+    const addonsRev = defective
+      ? 0
+      : (s.addons || []).reduce(
+          (a, ad) => a + ad.quantity * ad.unitPrice,
+          0
+        );
+    const addonsCost = defective
+      ? 0
+      : (s.addons || []).reduce(
+          (a, ad) => a + ad.quantity * ad.unitCost,
+          0
+        );
     const itemsCost = items.reduce(
       (a, it) => a + it.quantity * it.unitCost,
       0
@@ -24,10 +29,11 @@ function mapSalesToRows(sales: Sale[]) {
       s.totalProductCost !== undefined
         ? s.totalProductCost
         : itemsCost + addonsCost;
-    const pkgCost =
-      s.totalPackagingCost !== undefined
-        ? s.totalPackagingCost
-        : s.quantity * (s.unitPackagingCost || 0);
+    const pkgCost = defective
+      ? 0
+      : s.totalPackagingCost !== undefined
+      ? s.totalPackagingCost
+      : s.quantity * (s.unitPackagingCost || 0);
     const netProfit = s.netProfit !== undefined ? s.netProfit : s.grossProfit;
     const productoLabel =
       items.length > 1
@@ -46,33 +52,36 @@ function mapSalesToRows(sales: Sale[]) {
 
     return {
       Fecha: formatShortDate(s.date),
-      Cliente: s.clientName || 'Consumidor Final',
-      Modalidad: s.saleModality || 'Minorista con presentación',
-      Presentación:
-        s.packagingMode === 'sin_presentacion'
-          ? 'Sin presentación ($0)'
-          : s.packagingMode === 'personalizada'
-          ? 'Presentación personalizada'
-          : 'Con presentación',
+      Cliente: defective ? 'Taza Fallada (Pérdida)' : s.clientName || 'Consumidor Final',
+      Modalidad: defective
+        ? 'Taza fallada (Pérdida)'
+        : s.saleModality || 'Minorista con presentación',
+      Presentación: defective
+        ? 'Sin packaging ($0)'
+        : s.packagingMode === 'sin_presentacion'
+        ? 'Sin presentación ($0)'
+        : s.packagingMode === 'personalizada'
+        ? 'Presentación personalizada'
+        : 'Con presentación',
       Producto: productoLabel,
       Categoría: categoriaLabel,
       Variante: varianteLabel,
       Cantidad: s.quantity,
-      'Precio Unit. (ARS)': s.unitPrice,
+      'Precio Unit. (ARS)': defective ? 0 : s.unitPrice,
       'Adicionales (ARS)': addonsRev,
-      'Descuento (ARS)': s.discount,
-      'Facturación Total (ARS)': s.totalRevenue,
+      'Descuento (ARS)': defective ? 0 : s.discount,
+      'Facturación Total (ARS)': defective ? 0 : s.totalRevenue,
       'Costo Productos (ARS)': prodCost,
       'Costo Packaging (ARS)': pkgCost,
-      'Otros Costos (ARS)': s.otherCosts || 0,
-      'Costo Total (ARS)': s.totalCost,
-      'Ganancia Bruta (ARS)': s.grossProfit,
+      'Otros Costos (ARS)': defective ? 0 : s.otherCosts || 0,
+      'Costo Total (ARS)': defective ? prodCost : s.totalCost,
+      'Ganancia Bruta (ARS)': defective ? -prodCost : s.grossProfit,
       'Ganancia Neta (ARS)': netProfit,
-      'Método de Pago': s.paymentMethod,
-      'Estado de Pago': s.paymentStatus,
-      'Saldo Pendiente (ARS)': s.pendingBalance,
-      'Estado del Pedido': s.orderStatus,
-      'Medio de Venta': s.saleChannel,
+      'Método de Pago': defective ? '-' : s.paymentMethod,
+      'Estado de Pago': defective ? 'Pérdida' : s.paymentStatus,
+      'Saldo Pendiente (ARS)': defective ? 0 : s.pendingBalance,
+      'Estado del Pedido': defective ? 'Fallada' : s.orderStatus,
+      'Medio de Venta': defective ? '-' : s.saleChannel,
       Observaciones: s.notes || '',
     };
   });
@@ -102,6 +111,15 @@ export function exportSalesToExcel(sales: Sale[], periodLabel: string) {
     { Indicador: 'Fecha de Exportación', Valor: formatShortDate(getTodayAR()) },
     { Indicador: 'Total Pedidos', Valor: stats.ordersCount },
     { Indicador: 'Total Unidades Vendidas', Valor: stats.unitsSold },
+    ...(stats.defectiveUnits > 0
+      ? [
+          { Indicador: 'Tazas Falladas (Unidades)', Valor: stats.defectiveUnits },
+          {
+            Indicador: 'Pérdida por Tazas Falladas (ARS)',
+            Valor: -stats.defectiveCost,
+          },
+        ]
+      : []),
     { Indicador: 'Facturación Total (ARS)', Valor: stats.revenue },
     {
       Indicador: `Costo de Compra de Productos (${stats.productCostPct}%)`,
@@ -274,11 +292,14 @@ export function exportSalesToPDF(sales: Sale[], periodLabel: string) {
       ],
     ],
     body: sales.map((s) => {
+      const defective = isDefectiveSale(s);
       const items = getSaleItems(s);
-      const addonsCost = (s.addons || []).reduce(
-        (a, ad) => a + ad.quantity * ad.unitCost,
-        0
-      );
+      const addonsCost = defective
+        ? 0
+        : (s.addons || []).reduce(
+            (a, ad) => a + ad.quantity * ad.unitCost,
+            0
+          );
       const itemsCost = items.reduce(
         (a, it) => a + it.quantity * it.unitCost,
         0
@@ -287,10 +308,11 @@ export function exportSalesToPDF(sales: Sale[], periodLabel: string) {
         s.totalProductCost !== undefined
           ? s.totalProductCost
           : itemsCost + addonsCost;
-      const pkgCost =
-        s.totalPackagingCost !== undefined
-          ? s.totalPackagingCost
-          : s.quantity * (s.unitPackagingCost || 0);
+      const pkgCost = defective
+        ? 0
+        : s.totalPackagingCost !== undefined
+        ? s.totalPackagingCost
+        : s.quantity * (s.unitPackagingCost || 0);
       const netProfit = s.netProfit !== undefined ? s.netProfit : s.grossProfit;
       const prodCell =
         items.length > 1
@@ -304,19 +326,21 @@ export function exportSalesToPDF(sales: Sale[], periodLabel: string) {
               .join(' + ')
           : items[0].variant
           ? `${items[0].productName} (${items[0].variant})`
+          : defective && s.notes
+          ? `${items[0].productName} (${s.notes})`
           : items[0].productName;
 
       return [
         formatShortDate(s.date),
-        s.clientName || 'Consumidor Final',
+        defective ? 'Taza Fallada' : s.clientName || 'Consumidor Final',
         prodCell,
         String(s.quantity),
-        s.packagingMode === 'sin_presentacion' ? 'Sin pkg' : 'Con pkg',
-        formatARS(s.totalRevenue),
+        defective || s.packagingMode === 'sin_presentacion' ? 'Sin pkg' : 'Con pkg',
+        formatARS(defective ? 0 : s.totalRevenue),
         formatARS(prodCost),
         formatARS(pkgCost),
         formatARS(netProfit),
-        s.orderStatus,
+        defective ? 'Fallada' : s.orderStatus,
       ];
     }),
     headStyles: { fillColor: [30, 41, 59], textColor: 255 },

@@ -8,6 +8,13 @@ import {
 } from './formatters';
 
 /**
+ * Indica si un registro corresponde a una taza/producto fallado (pérdida solo del costo del producto).
+ */
+export function isDefectiveSale(sale: Sale): boolean {
+  return Boolean(sale.isDefective || sale.orderStatus === 'Fallada');
+}
+
+/**
  * Devuelve la lista normalizada de ítems de una venta (compatible con ventas anteriores de 1 solo producto).
  */
 export function getSaleItems(sale: Sale): SaleItem[] {
@@ -30,7 +37,7 @@ export function getSaleItems(sale: Sale): SaleItem[] {
 
 export interface PeriodStats {
   revenue: number;
-  productCost: number; // Costo de compra de productos + adicionales (sin packaging)
+  productCost: number; // Costo de compra de productos + adicionales + falladas (sin packaging)
   packagingCost: number; // Costo total de packaging en las ventas que lo incluyeron
   otherCosts: number; // Otros gastos registrados
   cost: number; // Costo total = productCost + packagingCost + otherCosts
@@ -38,6 +45,9 @@ export interface PeriodStats {
   profit: number; // Ganancia neta estimada = revenue - cost
   ordersCount: number;
   unitsSold: number;
+  defectiveOrdersCount: number;
+  defectiveUnits: number;
+  defectiveCost: number;
   avgTicket: number;
   pendingBalance: number;
   // Porcentajes sobre la facturación total (Sección Resumen de Rentabilidad):
@@ -52,25 +62,31 @@ export function computeStatsForSales(sales: Sale[]): PeriodStats {
   let productCost = 0;
   let packagingCost = 0;
   let otherCosts = 0;
+  let ordersCount = 0;
   let unitsSold = 0;
+  let defectiveOrdersCount = 0;
+  let defectiveUnits = 0;
+  let defectiveCost = 0;
   let pendingBalance = 0;
 
   for (const s of sales) {
-    const rev = Number(s.totalRevenue) || 0;
+    const defective = isDefectiveSale(s);
+    const rev = defective ? 0 : Number(s.totalRevenue) || 0;
     const items = getSaleItems(s);
     const totalSaleUnits =
       s.items && s.items.length > 0
         ? items.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0)
         : Number(s.quantity) || 0;
+
     revenue += rev;
-    unitsSold += totalSaleUnits;
-    pendingBalance += Number(s.pendingBalance) || 0;
 
     // Respetar el snapshot histórico guardado en la venta (o calcular si es registro anterior)
-    const addonsCost = (s.addons || []).reduce(
-      (acc, a) => acc + (Number(a.quantity) || 0) * (Number(a.unitCost) || 0),
-      0
-    );
+    const addonsCost = defective
+      ? 0
+      : (s.addons || []).reduce(
+          (acc, a) => acc + (Number(a.quantity) || 0) * (Number(a.unitCost) || 0),
+          0
+        );
     const itemsCost = items.reduce(
       (acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitCost) || 0),
       0
@@ -80,12 +96,23 @@ export function computeStatsForSales(sales: Sale[]): PeriodStats {
         ? s.totalProductCost
         : itemsCost + addonsCost;
 
-    const salePkgCost =
-      s.totalPackagingCost !== undefined
-        ? s.totalPackagingCost
-        : totalSaleUnits * (Number(s.unitPackagingCost) || 0);
+    const salePkgCost = defective
+      ? 0
+      : s.totalPackagingCost !== undefined
+      ? s.totalPackagingCost
+      : totalSaleUnits * (Number(s.unitPackagingCost) || 0);
 
-    const saleOtherCost = Number(s.otherCosts) || 0;
+    const saleOtherCost = defective ? 0 : Number(s.otherCosts) || 0;
+
+    if (defective) {
+      defectiveOrdersCount += 1;
+      defectiveUnits += totalSaleUnits;
+      defectiveCost += saleProdCost;
+    } else {
+      ordersCount += 1;
+      unitsSold += totalSaleUnits;
+      pendingBalance += Number(s.pendingBalance) || 0;
+    }
 
     productCost += saleProdCost;
     packagingCost += salePkgCost;
@@ -95,7 +122,6 @@ export function computeStatsForSales(sales: Sale[]): PeriodStats {
   const cost = productCost + packagingCost + otherCosts;
   const grossProfit = revenue - productCost - packagingCost;
   const profit = revenue - cost; // Ganancia neta estimada
-  const ordersCount = sales.length;
   const avgTicket = ordersCount > 0 ? Math.round(revenue / ordersCount) : 0;
 
   const round1 = (val: number) => Math.round(val * 10) / 10;
@@ -115,6 +141,9 @@ export function computeStatsForSales(sales: Sale[]): PeriodStats {
     profit,
     ordersCount,
     unitsSold,
+    defectiveOrdersCount,
+    defectiveUnits,
+    defectiveCost,
     avgTicket,
     pendingBalance,
     productCostPct,
@@ -249,6 +278,7 @@ export function getTopProducts(sales: Sale[]): ProductRankingItem[] {
   const map = new Map<string, ProductRankingItem>();
 
   for (const s of sales) {
+    if (isDefectiveSale(s)) continue;
     const items = getSaleItems(s);
     const saleProfit = s.netProfit !== undefined ? s.netProfit : s.grossProfit;
     const grossItemsRev = items.reduce(
@@ -435,13 +465,21 @@ export function getCommercialSummary(sales: Sale[]) {
   let totalRevenue = 0;
 
   for (const s of sales) {
-    totalUnits += s.quantity;
-    totalProfit += s.netProfit !== undefined ? s.netProfit : s.grossProfit;
-    totalRevenue += s.totalRevenue;
+    const defective = isDefectiveSale(s);
+    const items = getSaleItems(s);
+    const saleUnits =
+      s.items && s.items.length > 0
+        ? items.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0)
+        : Number(s.quantity) || 0;
 
-    dayMap.set(s.date, (dayMap.get(s.date) || 0) + s.totalRevenue);
-    const ym = s.date.slice(0, 7);
-    monthMap.set(ym, (monthMap.get(ym) || 0) + s.totalRevenue);
+    totalProfit += s.netProfit !== undefined ? s.netProfit : s.grossProfit;
+    if (!defective) {
+      totalUnits += saleUnits;
+      totalRevenue += s.totalRevenue;
+      dayMap.set(s.date, (dayMap.get(s.date) || 0) + s.totalRevenue);
+      const ym = s.date.slice(0, 7);
+      monthMap.set(ym, (monthMap.get(ym) || 0) + s.totalRevenue);
+    }
   }
 
   let bestDay: { date: string; revenue: number } | null = null;

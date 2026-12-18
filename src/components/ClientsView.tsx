@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useMuggy } from '../context/MuggyContext';
 import { Client } from '../types';
+import { isDefectiveSale } from '../utils/analytics';
 import { formatARS, formatShortDate } from '../utils/formatters';
 
 export const ClientsView: React.FC = () => {
@@ -35,6 +36,7 @@ export const ClientsView: React.FC = () => {
       .map((client) => {
         const clientSales = visibleSales.filter(
           (s) =>
+            !isDefectiveSale(s) &&
             s.orderStatus !== 'Cancelado' &&
             (s.clientId === client.id ||
               s.clientName.toLowerCase() === client.name.toLowerCase())

@@ -21,6 +21,7 @@ import {
   filterValidSales,
   getSaleItems,
   getTopProducts,
+  isDefectiveSale,
 } from '../utils/analytics';
 import {
   exportSalesToCSV,
@@ -105,8 +106,14 @@ export const ReportsView: React.FC = () => {
         return false;
       if (saleChannelFilter !== 'ALL' && s.saleChannel !== saleChannelFilter)
         return false;
-      if (orderStatusFilter !== 'ALL' && s.orderStatus !== orderStatusFilter)
+      if (orderStatusFilter === 'Fallada') {
+        if (!isDefectiveSale(s)) return false;
+      } else if (
+        orderStatusFilter !== 'ALL' &&
+        s.orderStatus !== orderStatusFilter
+      ) {
         return false;
+      }
       return true;
     });
   }, [
@@ -519,6 +526,7 @@ export const ReportsView: React.FC = () => {
                 {st}
               </option>
             ))}
+            <option value="Fallada">Taza Fallada (Pérdida)</option>
           </select>
         </div>
       </div>
@@ -557,23 +565,59 @@ export const ReportsView: React.FC = () => {
           )}
         </div>
 
-        <div className="bg-emerald-50/70 rounded-3xl p-5 border border-emerald-200 shadow-card">
+        <div
+          className={`rounded-3xl p-5 border shadow-card ${
+            reportData.currentStats.profit < 0
+              ? 'bg-rose-50/70 border-rose-200'
+              : 'bg-emerald-50/70 border-emerald-200'
+          }`}
+        >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1">
+            <span
+              className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1 ${
+                reportData.currentStats.profit < 0
+                  ? 'text-rose-800'
+                  : 'text-emerald-800'
+              }`}
+            >
               <Coins className="w-3.5 h-3.5" />
               Ganancia Real del Período
             </span>
             {activeTab !== 'personalizado' && (
-              <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-white text-emerald-700">
+              <span
+                className={`px-2 py-0.5 rounded-full text-xs font-bold bg-white ${
+                  reportData.currentStats.profit < 0
+                    ? 'text-rose-700'
+                    : 'text-emerald-700'
+                }`}
+              >
                 {reportData.profitGrowth.label}
               </span>
             )}
           </div>
-          <div className="font-display text-3xl font-bold text-emerald-700">
+          <div
+            className={`font-display text-3xl font-bold ${
+              reportData.currentStats.profit < 0
+                ? 'text-rose-700'
+                : 'text-emerald-700'
+            }`}
+          >
             {formatARS(reportData.currentStats.profit)}
           </div>
-          <div className="text-xs text-emerald-800/80 mt-1.5">
+          <div
+            className={`text-xs mt-1.5 ${
+              reportData.currentStats.profit < 0
+                ? 'text-rose-800/80'
+                : 'text-emerald-800/80'
+            }`}
+          >
             Costo descontado: {formatARS(reportData.currentStats.cost)}
+            {reportData.currentStats.defectiveUnits > 0 && (
+              <span className="block text-[11px] font-bold text-rose-700 mt-0.5">
+                Incluye {reportData.currentStats.defectiveUnits} fallada(s): -
+                {formatARS(reportData.currentStats.defectiveCost)}
+              </span>
+            )}
           </div>
         </div>
 

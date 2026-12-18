@@ -10,6 +10,7 @@ export const OrderStatusBadge: React.FC<{ status: string }> = ({ status }) => {
     Enviado: 'bg-indigo-100 text-indigo-800 border-indigo-200',
     Entregado: 'bg-emerald-100 text-emerald-800 border-emerald-200',
     Cancelado: 'bg-rose-100 text-rose-700 border-rose-200 line-through',
+    Fallada: 'bg-rose-100 text-rose-800 border-rose-300',
   };
 
   const cls = styles[status] || 'bg-slate-100 text-slate-700 border-slate-200';
