@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Boxes,
@@ -148,7 +149,7 @@ export const StockView: React.FC = () => {
   }, [products, historyProduct]);
 
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="space-y-6">
       {/* Header estilo Muggy */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -494,97 +495,99 @@ export const StockView: React.FC = () => {
       />
 
       {/* Modal Historial de Stock */}
-      {latestHistoryProduct && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-sm sm:p-4"
-          onClick={() => setHistoryProduct(null)}
-        >
+      {latestHistoryProduct &&
+        createPortal(
           <div
-            className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-pink-100 bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-sm sm:p-4"
+            onClick={() => setHistoryProduct(null)}
           >
-            <div className="bg-gradient-to-r from-[#00A8E8] to-[#FF0080] px-6 py-4 flex items-center justify-between text-white">
-              <div>
-                <h3 className="font-display text-lg font-bold">
-                  Historial de Stock — {latestHistoryProduct.name}
-                </h3>
-                <p className="text-xs text-white/90">
-                  Stock actual:{' '}
-                  <strong>
-                    {isStockTracked(latestHistoryProduct.stock)
-                      ? `${latestHistoryProduct.stock} u.`
-                      : 'Sin cargar'}
-                  </strong>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setHistoryProduct(null)}
-                className="rounded-full p-1.5 bg-white/20 hover:bg-white/30 text-white transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 bg-white">
-              {!latestHistoryProduct.stockHistory ||
-              latestHistoryProduct.stockHistory.length === 0 ? (
-                <div className="py-10 text-center text-sm text-slate-500">
-                  Todavía no hay movimientos de stock registrados para este
-                  producto.
+            <div
+              className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-pink-100 bg-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-gradient-to-r from-[#00A8E8] to-[#FF0080] px-6 py-4 flex items-center justify-between text-white shrink-0">
+                <div>
+                  <h3 className="font-display text-lg font-bold">
+                    Historial de Stock — {latestHistoryProduct.name}
+                  </h3>
+                  <p className="text-xs text-white/90">
+                    Stock actual:{' '}
+                    <strong>
+                      {isStockTracked(latestHistoryProduct.stock)
+                        ? `${latestHistoryProduct.stock} u.`
+                        : 'Sin cargar'}
+                    </strong>
+                  </p>
                 </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {latestHistoryProduct.stockHistory.map((item) => {
-                    const badge = HISTORY_BADGE_MAP[item.type];
-                    return (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/80 p-3"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHistoryProduct(null)}
+                  className="rounded-full p-1.5 bg-white/20 hover:bg-white/30 text-white transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 bg-white">
+                {!latestHistoryProduct.stockHistory ||
+                latestHistoryProduct.stockHistory.length === 0 ? (
+                  <div className="py-10 text-center text-sm text-slate-500">
+                    Todavía no hay movimientos de stock registrados para este
+                    producto.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {latestHistoryProduct.stockHistory.map((item) => {
+                      const badge = HISTORY_BADGE_MAP[item.type];
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/80 p-3"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${badge.className}`}
+                              >
+                                {badge.label}
+                              </span>
+                              <span className="text-xs font-semibold text-slate-600">
+                                {formatShortDate(item.date)}
+                              </span>
+                            </div>
+                            {item.note && (
+                              <p className="mt-1 truncate text-xs text-slate-700">
+                                {item.note}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="text-right shrink-0">
                             <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${badge.className}`}
+                              className={`text-sm font-extrabold ${
+                                item.delta > 0
+                                  ? 'text-emerald-700'
+                                  : item.delta < 0
+                                  ? 'text-rose-700'
+                                  : 'text-slate-700'
+                              }`}
                             >
-                              {badge.label}
+                              {item.delta > 0 ? `+${item.delta}` : item.delta} u.
                             </span>
-                            <span className="text-xs font-semibold text-slate-600">
-                              {formatShortDate(item.date)}
+                            <span className="block text-[11px] font-medium text-slate-500">
+                              Quedó: {item.resultingStock} u.
                             </span>
                           </div>
-                          {item.note && (
-                            <p className="mt-1 truncate text-xs text-slate-700">
-                              {item.note}
-                            </p>
-                          )}
                         </div>
-
-                        <div className="text-right shrink-0">
-                          <span
-                            className={`text-sm font-extrabold ${
-                              item.delta > 0
-                                ? 'text-emerald-700'
-                                : item.delta < 0
-                                ? 'text-rose-700'
-                                : 'text-slate-700'
-                            }`}
-                          >
-                            {item.delta > 0 ? `+${item.delta}` : item.delta} u.
-                          </span>
-                          <span className="block text-[11px] font-medium text-slate-500">
-                            Quedó: {item.resultingStock} u.
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

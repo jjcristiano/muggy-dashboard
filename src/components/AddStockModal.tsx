@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Boxes, Check, PackagePlus, Plus, X } from 'lucide-react';
 import { useMuggy } from '../context/MuggyContext';
 import { getStockStatusMeta, isStockTracked } from '../utils/stock';
@@ -45,7 +46,8 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
     setMode('add');
     setQuantity(12);
     setNote('');
-  }, [isOpen, initialProductId, products, sortedProducts]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialProductId]);
 
   const selectedProduct = useMemo(
     () => products.find((p) => p.id === productId),
@@ -104,16 +106,16 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
     onClose();
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-sm sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg overflow-hidden rounded-3xl border border-pink-100 bg-white shadow-2xl"
+        className="w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden rounded-3xl border border-pink-100 bg-white shadow-2xl my-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-gradient-to-r from-[#FF0080] via-[#FF4DA6] to-[#00C2FF] px-5 py-4 flex items-center justify-between text-white">
+        <div className="bg-gradient-to-r from-[#FF0080] via-[#FF4DA6] to-[#00C2FF] px-5 py-4 flex items-center justify-between text-white shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-white/20 backdrop-blur">
               <PackagePlus className="h-5 w-5 text-white" />
@@ -136,7 +138,10 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5 bg-white">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4 p-5 bg-white overflow-y-auto flex-1"
+        >
           {/* Selector de Producto */}
           <div>
             <label className="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-slate-600">
@@ -333,6 +338,7 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
