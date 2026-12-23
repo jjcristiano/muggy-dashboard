@@ -73,7 +73,7 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
   const parsedQty = Number.isFinite(Number(quantity))
     ? Math.round(Number(quantity))
     : 0;
-  const safeQty = mode === 'add' ? Math.max(0, parsedQty) : Math.max(0, parsedQty);
+  const safeQty = Math.max(0, parsedQty);
   const resultingStock =
     mode === 'add' ? currentStock + safeQty : safeQty;
   const resultingMeta = getStockStatusMeta(resultingStock);
@@ -106,23 +106,23 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-sm sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+        className="w-full max-w-lg overflow-hidden rounded-3xl border border-pink-100 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+        <div className="bg-gradient-to-r from-[#FF0080] via-[#FF4DA6] to-[#00C2FF] px-5 py-4 flex items-center justify-between text-white">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
-              <PackagePlus className="h-5 w-5" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-white/20 backdrop-blur">
+              <PackagePlus className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+              <h3 className="font-display text-lg font-bold leading-tight">
                 Agregar / Actualizar Stock
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-white/90">
                 Elegí el producto y la cantidad a cargar
               </p>
             </div>
@@ -130,26 +130,26 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+            className="rounded-full p-1.5 bg-white/20 hover:bg-white/30 text-white transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5">
+        <form onSubmit={handleSubmit} className="space-y-4 p-5 bg-white">
           {/* Selector de Producto */}
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+            <label className="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-slate-600">
               Producto
             </label>
             <select
               value={productId}
               onChange={(e) => setProductId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="w-full rounded-2xl border-2 border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-900 outline-none transition focus:border-[#FF0080]"
               required
             >
               {groupedProducts.map(([category, items]) => (
-                <optgroup key={category} label={category}>
+                <optgroup key={category} label={`— ${category} —`}>
                   {items.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -166,20 +166,20 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
 
           {/* Modo de carga */}
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+            <label className="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-slate-600">
               Tipo de carga
             </label>
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+            <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1">
               <button
                 type="button"
                 onClick={() => {
                   setMode('add');
                   if (quantity === 0) setQuantity(12);
                 }}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
                   mode === 'add'
-                    ? 'bg-white text-indigo-600 shadow-sm dark:bg-slate-900 dark:text-indigo-400'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                    ? 'bg-white text-[#FF0080] shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -191,10 +191,10 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
                   setMode('set');
                   setQuantity(currentStock);
                 }}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
                   mode === 'set'
-                    ? 'bg-white text-indigo-600 shadow-sm dark:bg-slate-900 dark:text-indigo-400'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                    ? 'bg-white text-[#00A8E8] shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Boxes className="h-3.5 w-3.5" />
@@ -206,11 +206,11 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
           {/* Cantidad */}
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+              <label className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
                 {mode === 'add' ? 'Cantidad a sumar (u.)' : 'Stock total (u.)'}
               </label>
               {mode === 'add' && (
-                <span className="text-[11px] text-slate-400">
+                <span className="text-[11px] font-medium text-slate-400">
                   Accesos rápidos
                 </span>
               )}
@@ -223,10 +223,10 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
                     key={q}
                     type="button"
                     onClick={() => setQuantity(q)}
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                    className={`rounded-xl border px-3 py-1 text-xs font-bold transition ${
                       quantity === q
-                        ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-950/60 dark:text-indigo-300'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        ? 'border-[#FF0080] bg-pink-50 text-[#FF0080]'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     +{q}
@@ -245,7 +245,7 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
                   e.target.value === '' ? 0 : Math.max(0, Number(e.target.value))
                 )
               }
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-lg font-bold text-slate-900 shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="w-full rounded-2xl border-2 border-slate-200 bg-white px-3.5 py-2.5 font-display text-xl font-bold text-slate-900 outline-none transition focus:border-[#FF0080]"
               required
             />
           </div>
@@ -253,21 +253,21 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
           {/* Vista previa con semáforo */}
           {selectedProduct && (
             <div
-              className={`rounded-xl border p-3.5 transition ${resultingMeta.cardClass}`}
+              className={`rounded-2xl border p-3.5 transition ${resultingMeta.cardClass}`}
             >
               <div className="flex items-center justify-between gap-3 text-xs">
                 <div>
-                  <span className="block font-medium text-slate-500 dark:text-slate-400">
+                  <span className="block font-semibold text-slate-600">
                     Stock actual
                   </span>
                   <div className="mt-1 flex items-center gap-1.5">
-                    <span className="text-base font-bold text-slate-900 dark:text-white">
+                    <span className="font-display text-base font-bold text-slate-900">
                       {isStockTracked(selectedProduct.stock)
                         ? `${selectedProduct.stock} u.`
                         : 'Sin cargar'}
                     </span>
                     <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${currentMeta.badgeClass}`}
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${currentMeta.badgeClass}`}
                     >
                       {currentMeta.label}
                     </span>
@@ -275,34 +275,34 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
                 </div>
 
                 <div className="text-right">
-                  <span className="block font-medium text-slate-500 dark:text-slate-400">
+                  <span className="block font-semibold text-slate-600">
                     Stock resultante
                   </span>
                   <div className="mt-1 flex items-center justify-end gap-1.5">
                     <span
-                      className={`text-lg font-extrabold ${resultingMeta.numberClass}`}
+                      className={`font-display text-lg font-extrabold ${resultingMeta.numberClass}`}
                     >
                       {resultingStock} u.
                     </span>
                     <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${resultingMeta.badgeClass}`}
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${resultingMeta.badgeClass}`}
                     >
                       {resultingMeta.label}
                     </span>
                   </div>
                 </div>
               </div>
-              <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
-                Semáforo: <strong className="text-rose-600">Rojo</strong> ≤ 2 u. ·{' '}
-                <strong className="text-amber-600">Amarillo</strong> &lt; 6 u. (3–5 u.) ·{' '}
-                <strong className="text-emerald-600">Verde</strong> 6+ u.
+              <p className="mt-2 text-[11px] text-slate-600">
+                Semáforo: <strong className="text-rose-700">Rojo</strong> ≤ 2 u. ·{' '}
+                <strong className="text-amber-700">Amarillo</strong> &lt; 6 u. (3–5 u.) ·{' '}
+                <strong className="text-emerald-700">Verde</strong> 6+ u.
               </p>
             </div>
           )}
 
           {/* Nota opcional */}
           <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+            <label className="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-slate-600">
               Nota (opcional)
             </label>
             <input
@@ -310,7 +310,7 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Ej: Compra a proveedor, reposición semanal..."
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#FF0080]"
             />
           </div>
 
@@ -318,14 +318,14 @@ export const AddStockModal: React.FC<AddStockModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-600 transition hover:bg-slate-50"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={!canSubmit}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF0080] to-[#FF3399] hover:from-[#E60073] hover:to-[#FF0080] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-muggy transition disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Check className="h-4 w-4" />
               Guardar stock

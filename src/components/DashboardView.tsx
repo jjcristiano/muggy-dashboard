@@ -719,7 +719,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 setStockModalProductId(stockSummary.alerts[0]?.id);
                 setStockModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#FF0080] to-[#FF3399] hover:from-[#E60073] hover:to-[#FF0080] text-white text-xs font-bold shadow-sm transition-all"
             >
               <PackagePlus className="w-3.5 h-3.5" />
               Agregar Stock
@@ -786,8 +786,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Lista de alertas o estado saludable / inicial */}
         {stockSummary.trackedCount === 0 ? (
-          <div className="p-3 rounded-2xl bg-indigo-50/60 border border-indigo-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-indigo-900 font-medium">
+          <div className="p-3 rounded-2xl bg-sky-50/80 border border-sky-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-slate-800 font-medium">
               Todavía no cargaste stock en tus productos. Agregá el inventario inicial para activar alertas automáticas.
             </span>
             <button
@@ -796,7 +796,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 setStockModalProductId(undefined);
                 setStockModalOpen(true);
               }}
-              className="font-bold text-indigo-700 hover:underline shrink-0"
+              className="font-bold text-[#00A8E8] hover:underline shrink-0"
             >
               Cargar primer stock →
             </button>
