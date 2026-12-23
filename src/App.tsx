@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  Boxes,
   CalendarHeart,
   Cloud,
   CloudOff,
@@ -32,8 +33,10 @@ import { ClientsView } from './components/ClientsView';
 import { CalendarView } from './components/CalendarView';
 import { GoalsView } from './components/GoalsView';
 import { SettingsView } from './components/SettingsView';
+import { StockView } from './components/StockView';
 import { SaleModal } from './components/SaleModal';
 import { AuthScreen } from './components/AuthScreen';
+import { getStockLevel } from './utils/stock';
 
 const NAV_ITEMS: Array<{
   id: SectionId;
@@ -44,6 +47,7 @@ const NAV_ITEMS: Array<{
   { id: 'ventas', label: 'Ventas', icon: ShoppingBag },
   { id: 'reportes', label: 'Reportes', icon: BarChart3 },
   { id: 'productos', label: 'Productos', icon: Package },
+  { id: 'stock', label: 'Stock', icon: Boxes },
   { id: 'clientes', label: 'Clientes', icon: Users },
   { id: 'calendario', label: 'Calendario', icon: CalendarHeart },
   { id: 'objetivos', label: 'Objetivos', icon: Target },
@@ -57,6 +61,7 @@ interface BeforeInstallPromptEvent extends Event {
 
 const MainShell: React.FC = () => {
   const {
+    products,
     settings,
     hasDemoItems,
     showDemoData,
@@ -68,6 +73,15 @@ const MainShell: React.FC = () => {
     syncStatus,
     syncNow,
   } = useMuggy();
+
+  const criticalStockCount = products.filter(
+    (p) => p.active && getStockLevel(p.stock) === 'critical'
+  ).length;
+  const lowStockCount = products.filter((p) => {
+    if (!p.active) return false;
+    const lvl = getStockLevel(p.stock);
+    return lvl === 'critical' || lvl === 'low';
+  }).length;
 
   const [activeSection, setActiveSection] = useState<SectionId>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -293,7 +307,7 @@ const MainShell: React.FC = () => {
             </button>
           </div>
 
-          {/* Navegación por las 8 Secciones */}
+          {/* Navegación por las Secciones */}
           <nav className="space-y-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -306,18 +320,31 @@ const MainShell: React.FC = () => {
                     setActiveSection(item.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold transition-all ${
+                  className={`w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl text-sm font-bold transition-all ${
                     isActive
                       ? 'bg-gradient-to-r from-pink-50 to-sky-50 text-[#FF0080] border border-pink-200/80 shadow-sm'
                       : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
-                  <Icon
-                    className={`w-5 h-5 ${
-                      isActive ? 'text-[#FF0080]' : 'text-slate-400'
-                    }`}
-                  />
-                  <span>{item.label}</span>
+                  <span className="flex items-center gap-3">
+                    <Icon
+                      className={`w-5 h-5 ${
+                        isActive ? 'text-[#FF0080]' : 'text-slate-400'
+                      }`}
+                    />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.id === 'stock' && lowStockCount > 0 && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        criticalStockCount > 0
+                          ? 'bg-rose-500 text-white'
+                          : 'bg-amber-400 text-slate-900'
+                      }`}
+                    >
+                      {lowStockCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -450,6 +477,7 @@ const MainShell: React.FC = () => {
         )}
         {activeSection === 'reportes' && <ReportsView />}
         {activeSection === 'productos' && <CatalogView />}
+        {activeSection === 'stock' && <StockView />}
         {activeSection === 'clientes' && <ClientsView />}
         {activeSection === 'calendario' && <CalendarView />}
         {activeSection === 'objetivos' && <GoalsView />}

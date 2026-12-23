@@ -21,6 +21,8 @@ import {
 import { useMuggy } from '../context/MuggyContext';
 import { PackagingComponent, Product } from '../types';
 import { formatARS, formatShortDate } from '../utils/formatters';
+import { getStockStatusMeta, isStockTracked } from '../utils/stock';
+import { AddStockModal } from './AddStockModal';
 
 export const CatalogView: React.FC = () => {
   const {
@@ -72,6 +74,11 @@ export const CatalogView: React.FC = () => {
   const [unitCost, setUnitCost] = useState(0);
   const [variantsText, setVariantsText] = useState('');
   const [priceNote, setPriceNote] = useState('');
+  const [stockInput, setStockInput] = useState('');
+  const [stockModalOpen, setStockModalOpen] = useState(false);
+  const [stockModalProductId, setStockModalProductId] = useState<
+    string | undefined
+  >(undefined);
 
   // Campos formulario nuevo/editar componente de packaging
   const [pkgModalOpen, setPkgModalOpen] = useState(false);
@@ -110,6 +117,7 @@ export const CatalogView: React.FC = () => {
     setUnitCost(3800);
     setVariantsText('');
     setPriceNote('Nuevo producto en catálogo');
+    setStockInput('');
     setIsModalOpen(true);
   };
 
@@ -126,6 +134,7 @@ export const CatalogView: React.FC = () => {
     setUnitCost(prod.unitCost);
     setVariantsText(prod.variants.join(', '));
     setPriceNote('');
+    setStockInput(isStockTracked(prod.stock) ? String(prod.stock) : '');
     setIsModalOpen(true);
   };
 
@@ -138,6 +147,11 @@ export const CatalogView: React.FC = () => {
       .map((v) => v.trim())
       .filter(Boolean);
 
+    const parsedStock =
+      stockInput.trim() === ''
+        ? undefined
+        : Math.max(0, Math.round(Number(stockInput) || 0));
+
     const payload = {
       name: name.trim(),
       category,
@@ -148,6 +162,7 @@ export const CatalogView: React.FC = () => {
         isCustomPrice || !hasBulkDiscount ? null : Number(bulkPrice) || null,
       bulkMinQty: Number(bulkMinQty) || 2,
       unitCost: Number(unitCost) || 0,
+      ...(parsedStock !== undefined ? { stock: parsedStock } : {}),
       variants,
       active: editingProd ? editingProd.active : true,
     };
@@ -479,9 +494,29 @@ export const CatalogView: React.FC = () => {
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2 mb-2">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200/60">
-                        {prod.category}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200/60">
+                          {prod.category}
+                        </span>
+                        {(() => {
+                          const stockMeta = getStockStatusMeta(prod.stock);
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStockModalProductId(prod.id);
+                                setStockModalOpen(true);
+                              }}
+                              title="Tocá para agregar o ajustar stock"
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition hover:opacity-85 ${stockMeta.badgeClass}`}
+                            >
+                              {isStockTracked(prod.stock)
+                                ? `Stock: ${prod.stock} u.`
+                                : 'Stock: Sin cargar'}
+                            </button>
+                          );
+                        })()}
+                      </div>
 
                       <div className="flex items-center gap-1">
                         {prod.isAddon && (
@@ -844,6 +879,21 @@ export const CatalogView: React.FC = () => {
                 />
               </div>
 
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Stock disponible (u. — opcional)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={stockInput}
+                  onChange={(e) => setStockInput(e.target.value)}
+                  placeholder="Dejar vacío si no querés controlar stock todavía"
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+
               {editingProd && (
                 <div>
                   <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
@@ -1079,6 +1129,12 @@ export const CatalogView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <AddStockModal
+        isOpen={stockModalOpen}
+        onClose={() => setStockModalOpen(false)}
+        initialProductId={stockModalProductId}
+      />
     </div>
   );
 };

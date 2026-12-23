@@ -3,6 +3,7 @@ export type SectionId =
   | 'ventas'
   | 'reportes'
   | 'productos'
+  | 'stock'
   | 'clientes'
   | 'calendario'
   | 'objetivos'
@@ -14,6 +15,16 @@ export interface PriceHistoryItem {
   unitPrice: number;
   bulkPrice: number | null;
   unitCost: number;
+  note?: string;
+}
+
+export interface StockHistoryItem {
+  id: string;
+  date: string; // YYYY-MM-DD
+  createdAt: string; // ISO string
+  type: 'ingreso' | 'venta' | 'fallada' | 'ajuste' | 'reversion';
+  delta: number; // +N o -N
+  resultingStock: number;
   note?: string;
 }
 
@@ -46,6 +57,8 @@ export interface Product {
   variants: string[]; // Ej: Darth Vader, Groot, Chip...
   active: boolean;
   priceHistory: PriceHistoryItem[];
+  stock?: number; // Unidades disponibles en stock (undefined si aún no se controla)
+  stockHistory?: StockHistoryItem[];
 }
 
 export interface SaleItem {

@@ -31,6 +31,7 @@ import {
 } from '../types';
 import { getSaleItems, isDefectiveSale } from '../utils/analytics';
 import { formatARS, formatShortDate, getTodayAR } from '../utils/formatters';
+import { getStockStatusMeta, isStockTracked } from '../utils/stock';
 import {
   copyTrackingToClipboard,
   DEFAULT_SHIPPING_CARRIER,
@@ -979,9 +980,21 @@ export const SaleModal: React.FC<SaleModalProps> = ({
                     1. Producto fallado *
                   </label>
                   {selectedDefectiveProd && (
-                    <span className="text-[11px] font-bold text-rose-600">
-                      Costo unidad: {formatARS(defectiveUnitCost)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {isStockTracked(selectedDefectiveProd.stock) && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                            getStockStatusMeta(selectedDefectiveProd.stock)
+                              .badgeClass
+                          }`}
+                        >
+                          Stock: {selectedDefectiveProd.stock} u.
+                        </span>
+                      )}
+                      <span className="text-[11px] font-bold text-rose-600">
+                        Costo unidad: {formatARS(defectiveUnitCost)}
+                      </span>
+                    </div>
                   )}
                 </div>
 
@@ -1222,6 +1235,22 @@ export const SaleModal: React.FC<SaleModalProps> = ({
                             );
                           })}
                         </select>
+                        {itemProd && isStockTracked(itemProd.stock) && (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 px-1">
+                            <span
+                              className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                                getStockStatusMeta(itemProd.stock).badgeClass
+                              }`}
+                            >
+                              Stock actual: {itemProd.stock} u.
+                            </span>
+                            {item.quantity > itemProd.stock && (
+                              <span className="text-[10px] font-bold text-rose-600">
+                                Quedaría en 0 u. (faltan {item.quantity - itemProd.stock} u.)
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="sm:col-span-4">

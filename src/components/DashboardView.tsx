@@ -6,10 +6,13 @@ import {
   Award,
   BellRing,
   Box,
+  Boxes,
   CalendarHeart,
+  CheckCircle2,
   Coins,
   Flame,
   Package,
+  PackagePlus,
   PieChart,
   PlusCircle,
   Receipt,
@@ -36,6 +39,12 @@ import {
   formatShortDate,
   getTodayAR,
 } from '../utils/formatters';
+import {
+  getStockLevel,
+  getStockStatusMeta,
+  isStockTracked,
+} from '../utils/stock';
+import { AddStockModal } from './AddStockModal';
 import { InteractiveSalesChart } from './InteractiveSalesChart';
 import { ShippingTrackingBadge } from './ShippingTrackingControl';
 import { OrderStatusBadge, PaymentStatusBadge } from './StatusBadge';
@@ -54,7 +63,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onEditSale,
   onNavigate,
 }) => {
-  const { visibleSales, ephemerides, settings } = useMuggy();
+  const { visibleSales, products, ephemerides, settings } = useMuggy();
+  const [stockModalOpen, setStockModalOpen] = useState(false);
+  const [stockModalProductId, setStockModalProductId] = useState<
+    string | undefined
+  >(undefined);
   const [chartPeriod, setChartPeriod] = useState<
     'diario' | 'semanal' | 'mensual' | 'anual'
   >('diario');
@@ -115,6 +128,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       .sort((a, b) => a.daysUntil - b.daysUntil)
       .slice(0, 3);
   }, [ephemerides, currentYear, todayStr]);
+
+  const stockSummary = useMemo(() => {
+    const active = products.filter((p) => p.active);
+    const tracked = active.filter((p) => isStockTracked(p.stock));
+    const critical = active
+      .filter((p) => getStockLevel(p.stock) === 'critical')
+      .sort((a, b) => (a.stock ?? 0) - (b.stock ?? 0));
+    const low = active
+      .filter((p) => getStockLevel(p.stock) === 'low')
+      .sort((a, b) => (a.stock ?? 0) - (b.stock ?? 0));
+    const okCount = active.filter((p) => getStockLevel(p.stock) === 'ok').length;
+    const totalUnits = tracked.reduce((acc, p) => acc + (p.stock ?? 0), 0);
+
+    return {
+      activeCount: active.length,
+      trackedCount: tracked.length,
+      untrackedCount: active.length - tracked.length,
+      critical,
+      low,
+      alerts: [...critical, ...low],
+      okCount,
+      totalUnits,
+    };
+  }, [products]);
 
   const activeKpiPeriod =
     kpiComparisonMode === 'week'
@@ -644,6 +681,163 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           })}
         </div>
       )}
+
+      {/* Control de Stock y Alertas (Rojo <= 2, Amarillo < 6, Verde 6+) */}
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/70 shadow-card space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <div
+              className={`w-9 h-9 rounded-2xl flex items-center justify-center ${
+                stockSummary.critical.length > 0
+                  ? 'bg-rose-100 text-rose-600'
+                  : stockSummary.low.length > 0
+                  ? 'bg-amber-100 text-amber-600'
+                  : 'bg-emerald-100 text-emerald-600'
+              }`}
+            >
+              <Boxes className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-display font-bold text-slate-800 text-sm sm:text-base flex items-center gap-2">
+                Control de Stock
+                {stockSummary.trackedCount > 0 && (
+                  <span className="text-xs font-bold text-slate-400">
+                    ({stockSummary.totalUnits} u. totales)
+                  </span>
+                )}
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Amarillo &lt; 6 u. · Rojo ≤ 2 u. · Se descuenta automático en ventas y falladas
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setStockModalProductId(stockSummary.alerts[0]?.id);
+                setStockModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-colors"
+            >
+              <PackagePlus className="w-3.5 h-3.5" />
+              Agregar Stock
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('stock')}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
+            >
+              Ver todo →
+            </button>
+          </div>
+        </div>
+
+        {/* Contadores rápidos por semáforo */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigate('stock')}
+            className={`p-2.5 sm:p-3 rounded-2xl border text-left transition-all ${
+              stockSummary.critical.length > 0
+                ? 'bg-rose-50 border-rose-200 hover:border-rose-300'
+                : 'bg-slate-50/70 border-slate-200/70 hover:bg-slate-100'
+            }`}
+          >
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-600 block">
+              Rojo (≤ 2 u.)
+            </span>
+            <span className="font-display text-lg sm:text-xl font-bold text-rose-700">
+              {stockSummary.critical.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('stock')}
+            className={`p-2.5 sm:p-3 rounded-2xl border text-left transition-all ${
+              stockSummary.low.length > 0
+                ? 'bg-amber-50 border-amber-200 hover:border-amber-300'
+                : 'bg-slate-50/70 border-slate-200/70 hover:bg-slate-100'
+            }`}
+          >
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-600 block">
+              Amarillo (3–5 u.)
+            </span>
+            <span className="font-display text-lg sm:text-xl font-bold text-amber-700">
+              {stockSummary.low.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('stock')}
+            className="p-2.5 sm:p-3 rounded-2xl border bg-emerald-50/70 border-emerald-200/70 hover:border-emerald-300 text-left transition-all"
+          >
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 block">
+              Verde (6+ u.)
+            </span>
+            <span className="font-display text-lg sm:text-xl font-bold text-emerald-700">
+              {stockSummary.okCount}
+            </span>
+          </button>
+        </div>
+
+        {/* Lista de alertas o estado saludable / inicial */}
+        {stockSummary.trackedCount === 0 ? (
+          <div className="p-3 rounded-2xl bg-indigo-50/60 border border-indigo-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-indigo-900 font-medium">
+              Todavía no cargaste stock en tus productos. Agregá el inventario inicial para activar alertas automáticas.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setStockModalProductId(undefined);
+                setStockModalOpen(true);
+              }}
+              className="font-bold text-indigo-700 hover:underline shrink-0"
+            >
+              Cargar primer stock →
+            </button>
+          </div>
+        ) : stockSummary.alerts.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {stockSummary.alerts.map((prod) => {
+              const meta = getStockStatusMeta(prod.stock);
+              return (
+                <button
+                  key={prod.id}
+                  type="button"
+                  onClick={() => {
+                    setStockModalProductId(prod.id);
+                    setStockModalOpen(true);
+                  }}
+                  title="Tocá para reponer stock de este producto"
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition-transform hover:scale-[1.02] ${meta.badgeClass}`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate max-w-[180px]">{prod.name}</span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-white/80 font-extrabold">
+                    {prod.stock} u.
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="p-2.5 px-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 flex items-center gap-2 text-xs font-semibold text-emerald-800">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            Todos los productos con stock cargado están en nivel óptimo (6+ u.).
+          </div>
+        )}
+      </div>
+
+      <AddStockModal
+        isOpen={stockModalOpen}
+        onClose={() => setStockModalOpen(false)}
+        initialProductId={stockModalProductId}
+      />
 
       {/* Indicadores Operativos (Pedidos, Unidades, Ganancia, Ticket Promedio) */}
       <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/70 shadow-card space-y-4">

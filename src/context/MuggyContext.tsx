@@ -17,6 +17,7 @@ import {
   Product,
   Sale,
   ShippingCarrier,
+  StockHistoryItem,
 } from '../types';
 import {
   generateDemoData,
@@ -27,6 +28,11 @@ import {
 } from '../data/initialData';
 import { DEFAULT_EPHEMERIS_RULES } from '../utils/ephemerides';
 import { getTodayAR } from '../utils/formatters';
+import {
+  applyStockAdjustmentsToProducts,
+  computeSaleStockDeltaAdjustments,
+  isStockTracked,
+} from '../utils/stock';
 import {
   clearLocalSupabaseConfig,
   getSupabaseClient,
@@ -127,6 +133,17 @@ interface MuggyContextType extends PersistedState {
   ) => void;
   deleteProduct: (id: string) => void;
   toggleProductActive: (id: string) => void;
+  adjustProductStock: (
+    productId: string,
+    delta: number,
+    type?: StockHistoryItem['type'],
+    note?: string
+  ) => void;
+  setProductStockLevel: (
+    productId: string,
+    exactStock: number,
+    note?: string
+  ) => void;
   // Acciones Componentes de Packaging
   addPackagingComponent: (
     comp: Omit<PackagingComponent, 'id' | 'costHistory'>
@@ -677,6 +694,38 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
     ? state.clients
     : state.clients.filter((c) => !c.isDemo);
 
+  const applyStockDeltasToState = (
+    adjustments: ReturnType<typeof computeSaleStockDeltaAdjustments>,
+    options?: { forceInitializeZero?: boolean; allowNoopChange?: boolean }
+  ) => {
+    if (adjustments.length === 0) return;
+    const today = getTodayAR();
+    const { nextProducts, changedProducts } = applyStockAdjustmentsToProducts(
+      stateRef.current.products,
+      adjustments,
+      today,
+      options
+    );
+    if (changedProducts.length === 0) return;
+    stateRef.current = {
+      ...stateRef.current,
+      products: nextProducts,
+    };
+    setState((prev) => ({
+      ...prev,
+      products: applyStockAdjustmentsToProducts(
+        prev.products,
+        adjustments,
+        today,
+        options
+      ).nextProducts,
+    }));
+    if (supabase && user) {
+      const rows = changedProducts.map((p) => mapProductRow(p, user.id));
+      runCloudOp(() => supabase.from('muggy_products').upsert(rows));
+    }
+  };
+
   // ======================== MUTACIONES VENTAS ========================
   const addSale = (saleData: Omit<Sale, 'id' | 'createdAt'>) => {
     const newSale: Sale = {
@@ -684,6 +733,7 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
       id: `sale-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       createdAt: new Date().toISOString(),
     };
+    const stockAdjustments = computeSaleStockDeltaAdjustments(null, newSale);
     stateRef.current = {
       ...stateRef.current,
       sales: [newSale, ...stateRef.current.sales],
@@ -694,12 +744,18 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
         supabase.from('muggy_sales').upsert(mapSaleRow(newSale, user.id))
       );
     }
+    applyStockDeltasToState(stockAdjustments);
   };
 
   const updateSale = (id: string, saleData: Omit<Sale, 'id' | 'createdAt'>) => {
     const existing = stateRef.current.sales.find((s) => s.id === id);
     if (!existing) return;
     const updatedSale: Sale = { ...saleData, id, createdAt: existing.createdAt };
+    const stockAdjustments = computeSaleStockDeltaAdjustments(
+      existing,
+      updatedSale,
+      'Edición de venta'
+    );
     stateRef.current = {
       ...stateRef.current,
       sales: stateRef.current.sales.map((s) => (s.id === id ? updatedSale : s)),
@@ -714,9 +770,16 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
       const row = mapSaleRow(updatedSale, user.id);
       runCloudOp(() => supabase.from('muggy_sales').upsert(row));
     }
+    applyStockDeltasToState(stockAdjustments);
   };
 
   const deleteSale = (id: string) => {
+    const existing = stateRef.current.sales.find((s) => s.id === id);
+    const stockAdjustments = computeSaleStockDeltaAdjustments(
+      existing ?? null,
+      null,
+      'Eliminación de venta'
+    );
     stateRef.current = {
       ...stateRef.current,
       sales: stateRef.current.sales.filter((s) => s.id !== id),
@@ -734,12 +797,18 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
           .eq('id', id)
       );
     }
+    applyStockDeltasToState(stockAdjustments);
   };
 
   const updateOrderStatus = (id: string, orderStatus: string) => {
     const existing = stateRef.current.sales.find((s) => s.id === id);
     if (!existing) return;
     const updatedSale: Sale = { ...existing, orderStatus };
+    const stockAdjustments = computeSaleStockDeltaAdjustments(
+      existing,
+      updatedSale,
+      `Cambio de estado a ${orderStatus}`
+    );
     stateRef.current = {
       ...stateRef.current,
       sales: stateRef.current.sales.map((s) => (s.id === id ? updatedSale : s)),
@@ -752,6 +821,7 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
       const row = mapSaleRow(updatedSale, user.id);
       runCloudOp(() => supabase.from('muggy_sales').upsert(row));
     }
+    applyStockDeltasToState(stockAdjustments);
   };
 
   const updateShippingDetails = (
@@ -776,6 +846,13 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
         ? { trackingNumber: shipping.trackingNumber }
         : {}),
     };
+    const stockAdjustments = computeSaleStockDeltaAdjustments(
+      existing,
+      updatedSale,
+      shipping.orderStatus
+        ? `Estado de envío: ${shipping.orderStatus}`
+        : undefined
+    );
     stateRef.current = {
       ...stateRef.current,
       sales: stateRef.current.sales.map((s) => (s.id === id ? updatedSale : s)),
@@ -788,6 +865,7 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
       const row = mapSaleRow(updatedSale, user.id);
       runCloudOp(() => supabase.from('muggy_sales').upsert(row));
     }
+    applyStockDeltasToState(stockAdjustments);
   };
 
   const updatePaymentStatus = (
@@ -829,8 +907,28 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
   // ======================== MUTACIONES PRODUCTOS ========================
   const addProduct = (prod: Omit<Product, 'id' | 'priceHistory'>) => {
     const today = getTodayAR();
+    const hasInitialStock =
+      prod.stock !== undefined && Number.isFinite(Number(prod.stock));
+    const normalizedStock = hasInitialStock
+      ? Math.max(0, Math.round(Number(prod.stock)))
+      : undefined;
     const newProd: Product = {
       ...prod,
+      ...(normalizedStock !== undefined ? { stock: normalizedStock } : {}),
+      stockHistory:
+        normalizedStock !== undefined
+          ? [
+              {
+                id: `sh-${Date.now()}`,
+                date: today,
+                createdAt: new Date().toISOString(),
+                type: 'ingreso',
+                delta: normalizedStock,
+                resultingStock: normalizedStock,
+                note: 'Stock inicial al crear producto',
+              },
+            ]
+          : prod.stockHistory,
       id: `prod-${Date.now()}`,
       priceHistory: [
         {
@@ -884,7 +982,36 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
           ]
         : p.priceHistory || [];
 
-      return { ...p, ...prod, priceHistory: nextHistory };
+      let nextStock = p.stock;
+      let nextStockHistory = p.stockHistory;
+      if (prod.stock !== undefined && Number.isFinite(Number(prod.stock))) {
+        const clampedStock = Math.max(0, Math.round(Number(prod.stock)));
+        if (p.stock !== clampedStock) {
+          const prevStock = isStockTracked(p.stock) ? p.stock : 0;
+          const delta = clampedStock - prevStock;
+          nextStock = clampedStock;
+          nextStockHistory = [
+            {
+              id: `sh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              date: today,
+              createdAt: new Date().toISOString(),
+              type: !isStockTracked(p.stock) && delta > 0 ? 'ingreso' : 'ajuste',
+              delta,
+              resultingStock: clampedStock,
+              note: 'Stock actualizado desde catálogo',
+            },
+            ...(p.stockHistory || []),
+          ];
+        }
+      }
+
+      return {
+        ...p,
+        ...prod,
+        stock: nextStock,
+        stockHistory: nextStockHistory,
+        priceHistory: nextHistory,
+      };
     };
     const updatedProd = buildUpdated(existing);
     stateRef.current = {
@@ -943,6 +1070,56 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
       const row = mapProductRow(updatedProd, user.id);
       runCloudOp(() => supabase.from('muggy_products').upsert(row));
     }
+  };
+
+  const adjustProductStock = (
+    productId: string,
+    delta: number,
+    type: StockHistoryItem['type'] = delta >= 0 ? 'ingreso' : 'ajuste',
+    note?: string
+  ) => {
+    const roundedDelta = Math.round(delta);
+    if (roundedDelta === 0) return;
+    applyStockDeltasToState(
+      [
+        {
+          productId,
+          delta: roundedDelta,
+          type,
+          note:
+            note ||
+            (roundedDelta > 0
+              ? `Ingreso manual (+${roundedDelta} u.)`
+              : `Ajuste manual (${roundedDelta} u.)`),
+        },
+      ],
+      { forceInitializeZero: true }
+    );
+  };
+
+  const setProductStockLevel = (
+    productId: string,
+    exactStock: number,
+    note?: string
+  ) => {
+    const existing = stateRef.current.products.find((p) => p.id === productId);
+    if (!existing) return;
+    const clamped = Math.max(0, Math.round(exactStock));
+    const wasTracked = isStockTracked(existing.stock);
+    const current = wasTracked ? (existing.stock ?? 0) : 0;
+    const delta = clamped - current;
+    if (wasTracked && delta === 0) return;
+    applyStockDeltasToState(
+      [
+        {
+          productId,
+          delta,
+          type: !wasTracked && delta > 0 ? 'ingreso' : 'ajuste',
+          note: note || `Stock fijado en ${clamped} u.`,
+        },
+      ],
+      { forceInitializeZero: true, allowNoopChange: !wasTracked }
+    );
   };
 
   // ======================== MUTACIONES PACKAGING ========================
@@ -1480,6 +1657,8 @@ export const MuggyProvider: React.FC<{ children: React.ReactNode }> = ({
         updateProduct,
         deleteProduct,
         toggleProductActive,
+        adjustProductStock,
+        setProductStockLevel,
         addPackagingComponent,
         updatePackagingComponent,
         deletePackagingComponent,
