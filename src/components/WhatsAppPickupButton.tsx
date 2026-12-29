@@ -5,6 +5,7 @@ import { useMuggy } from '../context/MuggyContext';
 import { Sale } from '../types';
 import {
   buildPickupReadyMessage,
+  buildShippedMessage,
   buildWhatsAppUrl,
   findClientForSale,
   formatWhatsAppPhoneAR,
@@ -25,14 +26,19 @@ export const WhatsAppIcon: React.FC<{ className?: string }> = ({
   </svg>
 );
 
-interface WhatsAppPickupButtonProps {
+interface WhatsAppButtonProps {
   sale: Sale;
   variant?: 'table' | 'mobile' | 'iconOnly';
 }
 
-export const WhatsAppPickupButton: React.FC<WhatsAppPickupButtonProps> = ({
+interface WhatsAppOrderActionButtonProps extends WhatsAppButtonProps {
+  kind: 'pickup' | 'shipped';
+}
+
+const WhatsAppOrderActionButton: React.FC<WhatsAppOrderActionButtonProps> = ({
   sale,
   variant = 'table',
+  kind,
 }) => {
   const { visibleClients, settings, addClient, updateClient, updateSale } =
     useMuggy();
@@ -46,11 +52,15 @@ export const WhatsAppPickupButton: React.FC<WhatsAppPickupButtonProps> = ({
   const matchedClient = findClientForSale(sale, visibleClients);
   const savedPhone = (matchedClient?.phone || '').trim();
   const hasSavedPhone = Boolean(formatWhatsAppPhoneAR(savedPhone));
-  const defaultMessage = buildPickupReadyMessage(
-    sale,
-    settings.address,
-    settings.pickupReadyMessageTemplate
-  );
+
+  const defaultMessage =
+    kind === 'shipped'
+      ? buildShippedMessage(sale, settings.shippedMessageTemplate)
+      : buildPickupReadyMessage(
+          sale,
+          settings.address,
+          settings.pickupReadyMessageTemplate
+        );
 
   const openModal = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -93,7 +103,10 @@ export const WhatsAppPickupButton: React.FC<WhatsAppPickupButtonProps> = ({
         name: trimmedName || `WhatsApp ${trimmedPhone}`,
         phone: trimmedPhone,
         instagram: '',
-        notes: 'Agendado al avisar retiro por WhatsApp',
+        notes:
+          kind === 'shipped'
+            ? 'Agendado al avisar envío por WhatsApp'
+            : 'Agendado al avisar retiro por WhatsApp',
       });
       updateSale(sale.id, {
         ...salePayload,
@@ -114,9 +127,17 @@ export const WhatsAppPickupButton: React.FC<WhatsAppPickupButtonProps> = ({
       ? 'inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#E7FBF0] hover:bg-[#D1F7E2] text-[#128C7E] border border-[#25D366]/40 text-xs font-bold transition-colors'
       : 'w-full inline-flex items-center justify-center gap-1 px-2 py-1 rounded-xl bg-[#E7FBF0] hover:bg-[#D1F7E2] text-[#128C7E] border border-[#25D366]/40 text-[10px] font-bold transition-colors';
 
-  const tooltip = hasSavedPhone
-    ? `Avisar por WhatsApp a ${savedPhone} que está listo para retirar`
-    : 'Avisar por WhatsApp que el pedido está listo para retirar';
+  const tableLabel = kind === 'shipped' ? 'Avisar envío' : 'Avisar retiro';
+  const modalTitle =
+    kind === 'shipped' ? 'Avisar Pedido Enviado' : 'Avisar Pedido Listo';
+  const tooltip =
+    kind === 'shipped'
+      ? hasSavedPhone
+        ? `Mandar seguimiento por WhatsApp a ${savedPhone}`
+        : 'Mandar código de seguimiento por WhatsApp'
+      : hasSavedPhone
+      ? `Avisar por WhatsApp a ${savedPhone} que está listo para retirar`
+      : 'Avisar por WhatsApp que el pedido está listo para retirar';
 
   return (
     <>
@@ -138,7 +159,7 @@ export const WhatsAppPickupButton: React.FC<WhatsAppPickupButtonProps> = ({
             }
           />
           {variant !== 'iconOnly' && (
-            <span>{variant === 'mobile' ? 'WhatsApp' : 'Avisar retiro'}</span>
+            <span>{variant === 'mobile' ? 'WhatsApp' : tableLabel}</span>
           )}
         </a>
       ) : (
@@ -157,7 +178,7 @@ export const WhatsAppPickupButton: React.FC<WhatsAppPickupButtonProps> = ({
             }
           />
           {variant !== 'iconOnly' && (
-            <span>{variant === 'mobile' ? 'WhatsApp' : 'Avisar retiro'}</span>
+            <span>{variant === 'mobile' ? 'WhatsApp' : tableLabel}</span>
           )}
         </button>
       )}
@@ -169,7 +190,7 @@ export const WhatsAppPickupButton: React.FC<WhatsAppPickupButtonProps> = ({
               e.stopPropagation();
               setIsModalOpen(false);
             }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
           >
             <div
               onClick={(e) => e.stopPropagation()}
@@ -180,7 +201,7 @@ export const WhatsAppPickupButton: React.FC<WhatsAppPickupButtonProps> = ({
                   <WhatsAppIcon className="w-6 h-6 text-white shrink-0" />
                   <div>
                     <h3 className="font-display font-bold text-base leading-tight">
-                      Avisar Pedido Listo
+                      {modalTitle}
                     </h3>
                     <p className="text-[11px] text-white/90">
                       Este pedido todavía no tiene WhatsApp agendado
@@ -273,3 +294,11 @@ export const WhatsAppPickupButton: React.FC<WhatsAppPickupButtonProps> = ({
     </>
   );
 };
+
+export const WhatsAppPickupButton: React.FC<WhatsAppButtonProps> = (props) => (
+  <WhatsAppOrderActionButton {...props} kind="pickup" />
+);
+
+export const WhatsAppShippedButton: React.FC<WhatsAppButtonProps> = (props) => (
+  <WhatsAppOrderActionButton {...props} kind="shipped" />
+);

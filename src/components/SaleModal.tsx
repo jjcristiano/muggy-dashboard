@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -11,6 +11,7 @@ import {
   PackageX,
   Phone,
   Plus,
+  Send,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -39,6 +40,11 @@ import {
   normalizeShippingCarrier,
   SHIPPING_CARRIERS,
 } from '../utils/shipping';
+import {
+  buildShippedMessage,
+  buildWhatsAppUrl,
+  formatWhatsAppPhoneAR,
+} from '../utils/whatsapp';
 
 interface SaleModalProps {
   isOpen: boolean;
@@ -95,6 +101,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     'WhatsApp';
 
   const [entryMode, setEntryMode] = useState<'normal' | 'fallada'>(initialMode);
+  const sendShippedWhatsAppRef = useRef(false);
 
   // Modo Taza Fallada (1 producto + 1 observación, pérdida = solo costo del producto)
   const [defectiveProductId, setDefectiveProductId] = useState<string>(
@@ -870,11 +877,43 @@ export const SaleModal: React.FC<SaleModalProps> = ({
       isDemo: editingSale?.isDemo || false,
     };
 
+    const shouldOpenWhatsApp =
+      sendShippedWhatsAppRef.current && payload.orderStatus === 'Enviado';
+    sendShippedWhatsAppRef.current = false;
+
     if (editingSale) {
       updateSale(editingSale.id, payload);
     } else {
       addSale(payload);
     }
+
+    if (shouldOpenWhatsApp) {
+      const savedClientPhone =
+        trimmedPhone ||
+        (finalClientId
+          ? visibleClients.find((c) => c.id === finalClientId)?.phone || ''
+          : '');
+      const tempSale: Sale = {
+        ...payload,
+        id: editingSale?.id || `temp-${Date.now()}`,
+        createdAt: editingSale?.createdAt || new Date().toISOString(),
+      };
+      const shippedMsg = buildShippedMessage(
+        tempSale,
+        settings.shippedMessageTemplate,
+        payload.shippingCarrier,
+        payload.trackingNumber
+      );
+      const waPhone = formatWhatsAppPhoneAR(savedClientPhone)
+        ? savedClientPhone
+        : '';
+      window.open(
+        buildWhatsAppUrl(waPhone, shippedMsg),
+        '_blank',
+        'noopener,noreferrer'
+      );
+    }
+
     onClose();
   };
 
@@ -1998,7 +2037,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
           </div>
 
           {/* PASO 7: Botón Grande Guardar Venta */}
-          <div className="flex items-center gap-2.5 pt-1">
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <button
               type="button"
               onClick={onClose}
@@ -2008,11 +2047,26 @@ export const SaleModal: React.FC<SaleModalProps> = ({
             </button>
             <button
               type="submit"
-              className="flex-1 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-[#FF0080] to-[#FF3399] hover:from-[#E60073] hover:to-[#FF0080] text-white font-display font-bold text-base shadow-muggy flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
+              onClick={() => {
+                sendShippedWhatsAppRef.current = false;
+              }}
+              className="flex-1 min-w-[160px] py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#FF0080] to-[#FF3399] hover:from-[#E60073] hover:to-[#FF0080] text-white font-display font-bold text-base shadow-muggy flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
             >
               <Check className="w-5 h-5" />
               {editingSale ? 'Guardar Cambios' : 'Guardar Venta'}
             </button>
+            {orderStatus === 'Enviado' && (
+              <button
+                type="submit"
+                onClick={() => {
+                  sendShippedWhatsAppRef.current = true;
+                }}
+                className="flex-1 min-w-[190px] py-3.5 px-5 rounded-2xl bg-[#25D366] hover:bg-[#1EBE5D] text-white font-display font-bold text-sm sm:text-base shadow-sm flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
+              >
+                <Send className="w-4 h-4" />
+                Guardar y enviar WhatsApp
+              </button>
+            )}
           </div>
             </>
           )}

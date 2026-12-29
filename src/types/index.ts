@@ -220,4 +220,5 @@ export interface AppSettings {
   includeCancelledInStats: boolean;
   defaultAnticipationAlertDays: number;
   pickupReadyMessageTemplate?: string;
+  shippedMessageTemplate?: string;
 }

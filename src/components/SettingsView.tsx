@@ -22,7 +22,9 @@ import { useMuggy } from '../context/MuggyContext';
 import { getSupabaseConfig, SUPABASE_SQL_SCHEMA } from '../lib/supabase';
 import {
   DEFAULT_PICKUP_MESSAGE_TEMPLATE,
+  DEFAULT_SHIPPED_MESSAGE_TEMPLATE,
   previewPickupMessageTemplate,
+  previewShippedMessageTemplate,
 } from '../utils/whatsapp';
 import { WhatsAppIcon } from './WhatsAppPickupButton';
 
@@ -53,6 +55,7 @@ export const SettingsView: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pickupTemplateRef = useRef<HTMLTextAreaElement | null>(null);
+  const shippedTemplateRef = useRef<HTMLTextAreaElement | null>(null);
 
   const initialSupa = getSupabaseConfig();
   const [supaUrl, setSupaUrl] = useState(initialSupa.url);
@@ -74,9 +77,22 @@ export const SettingsView: React.FC = () => {
   const [pickupTemplateSavedBadge, setPickupTemplateSavedBadge] =
     useState(false);
 
+  const savedShippedTemplate =
+    settings.shippedMessageTemplate && settings.shippedMessageTemplate.trim()
+      ? settings.shippedMessageTemplate
+      : DEFAULT_SHIPPED_MESSAGE_TEMPLATE;
+  const [shippedTemplateDraft, setShippedTemplateDraft] =
+    useState<string>(savedShippedTemplate);
+  const [shippedTemplateSavedBadge, setShippedTemplateSavedBadge] =
+    useState(false);
+
   useEffect(() => {
     setPickupTemplateDraft(savedPickupTemplate);
   }, [savedPickupTemplate]);
+
+  useEffect(() => {
+    setShippedTemplateDraft(savedShippedTemplate);
+  }, [savedShippedTemplate]);
 
   const notify = (msg: string) => {
     setFeedbackMsg(msg);
@@ -119,6 +135,49 @@ export const SettingsView: React.FC = () => {
       token +
       pickupTemplateDraft.slice(end);
     setPickupTemplateDraft(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const cursor = start + token.length;
+      el.setSelectionRange(cursor, cursor);
+    });
+  };
+
+  const handleSaveShippedTemplate = (showToast = true) => {
+    const normalized = shippedTemplateDraft.trim()
+      ? shippedTemplateDraft
+      : DEFAULT_SHIPPED_MESSAGE_TEMPLATE;
+    setShippedTemplateDraft(normalized);
+    updateSettings({ shippedMessageTemplate: normalized });
+    setShippedTemplateSavedBadge(true);
+    setTimeout(() => setShippedTemplateSavedBadge(false), 3000);
+    if (showToast) {
+      notify('Mensaje de envío por WhatsApp guardado y sincronizado.');
+    }
+  };
+
+  const handleResetShippedTemplate = () => {
+    setShippedTemplateDraft(DEFAULT_SHIPPED_MESSAGE_TEMPLATE);
+    updateSettings({
+      shippedMessageTemplate: DEFAULT_SHIPPED_MESSAGE_TEMPLATE,
+    });
+    setShippedTemplateSavedBadge(true);
+    setTimeout(() => setShippedTemplateSavedBadge(false), 3000);
+    notify('Mensaje de envío por WhatsApp restaurado al texto original.');
+  };
+
+  const handleInsertShippedToken = (token: string) => {
+    const el = shippedTemplateRef.current;
+    if (!el) {
+      setShippedTemplateDraft((prev) => `${prev}${prev ? ' ' : ''}${token}`);
+      return;
+    }
+    const start = el.selectionStart ?? shippedTemplateDraft.length;
+    const end = el.selectionEnd ?? shippedTemplateDraft.length;
+    const next =
+      shippedTemplateDraft.slice(0, start) +
+      token +
+      shippedTemplateDraft.slice(end);
+    setShippedTemplateDraft(next);
     requestAnimationFrame(() => {
       el.focus();
       const cursor = start + token.length;
@@ -686,6 +745,109 @@ export const SettingsView: React.FC = () => {
             </div>
             <p className="text-[11px] text-slate-600 mt-3">
               Las etiquetas entre llaves se completan solas con cada venta; si querés, también podés borrarlas y escribir texto fijo.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Mensaje Personalizable de WhatsApp para Pedidos Enviados */}
+      <div className="bg-white rounded-3xl p-6 border-2 border-indigo-200/80 shadow-card space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-[#E7FBF0] text-[#25D366] flex items-center justify-center shrink-0">
+              <WhatsAppIcon className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Mensaje de WhatsApp — Pedido Enviado (Seguimiento)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Personalizá el mensaje con emojis y código de seguimiento que se abre al marcar un pedido como Enviado.
+              </p>
+            </div>
+          </div>
+
+          {shippedTemplateSavedBadge && (
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold self-start sm:self-auto">
+              <Check className="w-3.5 h-3.5" />
+              ¡Guardado!
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-slate-500 mr-1">
+                Insertar dato automático:
+              </span>
+              {[
+                { token: '{saludo}', label: '{saludo}' },
+                { token: '{pedido}', label: '{pedido}' },
+                { token: '{correo}', label: '{correo}' },
+                { token: '{codigo}', label: '{codigo}' },
+                { token: '{link}', label: '{link}' },
+                { token: '{cliente}', label: '{cliente}' },
+              ].map((item) => (
+                <button
+                  key={item.token}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleInsertShippedToken(item.token)}
+                  className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-bold transition-colors"
+                >
+                  + {item.label}
+                </button>
+              ))}
+            </div>
+
+            <textarea
+              ref={shippedTemplateRef}
+              rows={7}
+              value={shippedTemplateDraft}
+              onChange={(e) => setShippedTemplateDraft(e.target.value)}
+              onBlur={() => {
+                if (shippedTemplateDraft !== savedShippedTemplate) {
+                  handleSaveShippedTemplate(false);
+                }
+              }}
+              placeholder="Escribí acá tu mensaje para avisar que el pedido ya fue enviado..."
+              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 focus:border-indigo-500 outline-none text-xs sm:text-sm bg-slate-50 focus:bg-white leading-relaxed"
+            />
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleSaveShippedTemplate(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold shadow-sm transition-colors"
+              >
+                <Check className="w-4 h-4" />
+                Guardar mensaje
+              </button>
+
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleResetShippedTemplate}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 text-xs font-semibold transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Restaurar mensaje original
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-[#EFEAE2] border border-emerald-200/70 p-4 flex flex-col justify-between">
+            <div className="space-y-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-900/80 block">
+                Vista previa en WhatsApp (ejemplo con Valentina)
+              </span>
+              <div className="bg-[#D9FDD3] text-slate-800 rounded-2xl rounded-tr-sm p-3.5 shadow-sm text-xs sm:text-sm whitespace-pre-wrap leading-relaxed border border-emerald-300/50">
+                {previewShippedMessageTemplate(shippedTemplateDraft)}
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-600 mt-3">
+              Si todavía no cargaste un código de seguimiento en el pedido, se omiten automáticamente las líneas del código y link.
             </p>
           </div>
         </div>

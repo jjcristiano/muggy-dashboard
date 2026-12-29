@@ -48,7 +48,10 @@ import { AddStockModal } from './AddStockModal';
 import { InteractiveSalesChart } from './InteractiveSalesChart';
 import { ShippingTrackingBadge } from './ShippingTrackingControl';
 import { OrderStatusBadge, PaymentStatusBadge } from './StatusBadge';
-import { WhatsAppPickupButton } from './WhatsAppPickupButton';
+import {
+  WhatsAppPickupButton,
+  WhatsAppShippedButton,
+} from './WhatsAppPickupButton';
 
 interface DashboardViewProps {
   onNewSale: () => void;
@@ -1134,10 +1137,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               />
                             )}
                           {!defective && sale.orderStatus === 'Enviado' && (
-                            <ShippingTrackingBadge
-                              sale={sale}
-                              variant="compact"
-                            />
+                            <>
+                              <WhatsAppShippedButton
+                                sale={sale}
+                                variant="iconOnly"
+                              />
+                              <ShippingTrackingBadge
+                                sale={sale}
+                                variant="compact"
+                              />
+                            </>
                           )}
                         </div>
                       </div>
@@ -1292,10 +1301,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                   />
                                 )}
                               {!defective && sale.orderStatus === 'Enviado' && (
-                                <ShippingTrackingBadge
-                                  sale={sale}
-                                  variant="compact"
-                                />
+                                <>
+                                  <WhatsAppShippedButton
+                                    sale={sale}
+                                    variant="iconOnly"
+                                  />
+                                  <ShippingTrackingBadge
+                                    sale={sale}
+                                    variant="compact"
+                                  />
+                                </>
                               )}
                             </div>
                           </td>

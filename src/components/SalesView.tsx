@@ -26,7 +26,10 @@ import {
   ShippingTrackingModal,
 } from './ShippingTrackingControl';
 import { OrderStatusBadge, PaymentStatusBadge } from './StatusBadge';
-import { WhatsAppPickupButton } from './WhatsAppPickupButton';
+import {
+  WhatsAppPickupButton,
+  WhatsAppShippedButton,
+} from './WhatsAppPickupButton';
 
 interface SalesViewProps {
   onNewSale: () => void;
@@ -595,6 +598,9 @@ export const SalesView: React.FC<SalesViewProps> = ({
                         sale.orderStatus === 'Listo para retirar' && (
                           <WhatsAppPickupButton sale={sale} variant="mobile" />
                         )}
+                      {!defective && sale.orderStatus === 'Enviado' && (
+                        <WhatsAppShippedButton sale={sale} variant="mobile" />
+                      )}
                       {!defective && sale.pendingBalance > 0 && (
                         <button
                           type="button"
@@ -840,13 +846,19 @@ export const SalesView: React.FC<SalesViewProps> = ({
                               </div>
                             )}
                             {sale.orderStatus === 'Enviado' && (
-                              <ShippingTrackingBadge
-                                sale={sale}
-                                variant="table"
-                                onEditTracking={(s) =>
-                                  setShippingPromptSaleId(s.id)
-                                }
-                              />
+                              <div className="mt-1.5 space-y-1.5">
+                                <WhatsAppShippedButton
+                                  sale={sale}
+                                  variant="table"
+                                />
+                                <ShippingTrackingBadge
+                                  sale={sale}
+                                  variant="table"
+                                  onEditTracking={(s) =>
+                                    setShippingPromptSaleId(s.id)
+                                  }
+                                />
+                              </div>
                             )}
                           </>
                         )}

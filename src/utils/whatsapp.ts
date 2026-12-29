@@ -1,4 +1,9 @@
-import type { Client, Sale } from '../types';
+import type { Client, Sale, ShippingCarrier } from '../types';
+import {
+  getTrackingUrl,
+  normalizeShippingCarrier,
+  normalizeTrackingNumber,
+} from './shipping';
 
 /**
  * Busca el cliente asociado a una venta (por clientId o por coincidencia de nombre).
@@ -109,12 +114,28 @@ function getFriendlyFirstName(clientName?: string): string {
   return first;
 }
 
+function formatSaleProductDescription(sale: Sale): string {
+  return sale.items && sale.items.length > 0
+    ? sale.items
+        .map((it) => `${it.quantity}x ${it.productName.trim()}`)
+        .join(' + ')
+    : `${sale.quantity}x ${sale.productName.trim()}`;
+}
+
 export const DEFAULT_PICKUP_MESSAGE_TEMPLATE = `{saludo} ¿Cómo estás?
 Te aviso que ya está listo tu pedido ({pedido}).
 
 Podés pasar a retirarlo de lunes a viernes de 8 a 21 hs por {direccion}. Porfa confirmame en qué horario pasarías así coordinamos!
 
 Si preferís que sea con envío, avisame por acá y coordinamos la entrega.`;
+
+export const DEFAULT_SHIPPED_MESSAGE_TEMPLATE = `{saludo} ¿Cómo estás? 😊
+Te aviso que ya enviamos tu pedido ({pedido}) por {correo}! 📦✨
+
+🔎 Tu código de seguimiento es: {codigo}
+🚚 Podés seguir el recorrido desde acá: {link}
+
+Cualquier duda que tengas, avisame por acá! 💬`;
 
 function resolvePickupAddress(customAddress?: string): string {
   const defaultSettingAddress = 'José C. Paz (Gaspar Campos 5875)';
@@ -134,12 +155,7 @@ export function buildPickupReadyMessage(
 ): string {
   const firstName = getFriendlyFirstName(sale.clientName);
   const greeting = firstName ? `¡Hola ${firstName}!` : '¡Hola!';
-  const productDesc =
-    sale.items && sale.items.length > 0
-      ? sale.items
-          .map((it) => `${it.quantity}x ${it.productName.trim()}`)
-          .join(' + ')
-      : `${sale.quantity}x ${sale.productName.trim()}`;
+  const productDesc = formatSaleProductDescription(sale);
   const pickupAddress = resolvePickupAddress(customAddress);
 
   const template =
@@ -152,6 +168,55 @@ export function buildPickupReadyMessage(
     .replace(/\{cliente\}/gi, firstName)
     .replace(/\{pedido\}/gi, productDesc)
     .replace(/\{direccion\}/gi, pickupAddress)
+    .replace(/ {2,}/g, ' ')
+    .replace(/ ([!,?.])/g, '$1')
+    .trim();
+}
+
+/**
+ * Genera el mensaje amigable con emojis para avisar que el pedido ya fue enviado,
+ * incluyendo el correo, el código de seguimiento y el link de rastreo cuando existen.
+ */
+export function buildShippedMessage(
+  sale: Sale,
+  customTemplate?: string,
+  overrideCarrier?: ShippingCarrier | string,
+  overrideTrackingNumber?: string
+): string {
+  const firstName = getFriendlyFirstName(sale.clientName);
+  const greeting = firstName ? `¡Hola ${firstName}!` : '¡Hola!';
+  const productDesc = formatSaleProductDescription(sale);
+  const carrier = normalizeShippingCarrier(
+    overrideCarrier ?? sale.shippingCarrier
+  );
+  const trackingCode = normalizeTrackingNumber(
+    carrier,
+    overrideTrackingNumber ?? sale.trackingNumber
+  );
+  const trackingLink = trackingCode
+    ? getTrackingUrl(carrier, trackingCode)
+    : '';
+
+  let template =
+    customTemplate && customTemplate.trim()
+      ? customTemplate
+      : DEFAULT_SHIPPED_MESSAGE_TEMPLATE;
+
+  if (!trackingCode) {
+    template = template
+      .split(/\r?\n/)
+      .filter((line) => !/\{codigo\}|\{link\}/i.test(line))
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n');
+  }
+
+  return template
+    .replace(/\{saludo\}/gi, greeting)
+    .replace(/\{cliente\}/gi, firstName)
+    .replace(/\{pedido\}/gi, productDesc)
+    .replace(/\{correo\}/gi, carrier)
+    .replace(/\{codigo\}/gi, trackingCode)
+    .replace(/\{link\}/gi, trackingLink)
     .replace(/ {2,}/g, ' ')
     .replace(/ ([!,?.])/g, '$1')
     .trim();
@@ -171,6 +236,21 @@ export function previewPickupMessageTemplate(
     variant: '',
   } as Sale;
   return buildPickupReadyMessage(sampleSale, customAddress, template);
+}
+
+/**
+ * Genera una vista previa del mensaje de pedido enviado usando datos de ejemplo.
+ */
+export function previewShippedMessageTemplate(template: string): string {
+  const sampleSale = {
+    clientName: 'Valentina',
+    quantity: 2,
+    productName: 'Taza cerámica',
+    variant: '',
+    shippingCarrier: 'Correo Argentino',
+    trackingNumber: '00009492298G56X00ICC901',
+  } as Sale;
+  return buildShippedMessage(sampleSale, template);
 }
 
 /**
